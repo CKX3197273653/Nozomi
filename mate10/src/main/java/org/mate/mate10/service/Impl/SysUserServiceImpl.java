@@ -156,7 +156,7 @@ SysUserServiceImpl(SysUserMapper sysUserMapper,PasswordEncoder passwordEncoder, 
                 return false;
             }
         }
-        //白名单只润许这几个字段,password根本不参与,不会被覆盖
+        //白名单只允许这几个字段,password根本不参与,不会被覆盖
         SysUser patch = new SysUser();
         patch.setId(sysUser.getId());
         patch.setUsername(sysUser.getUsername());

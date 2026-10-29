@@ -140,7 +140,7 @@ public class QcReportController {
             report.setFileType(fileType);
             report.setStatus("PENDING");
             report.setInspectTime(LocalDateTime.now());
-            //调用Service保存, 落库失败回滚到刚保存的附件, 文件系统不在事物中, 只能补偿
+            //调用Service保存, 落库失败回滚到刚保存的附件, 文件系统不在事务中, 只能补偿
             Long reportId ;
             try{
                 reportId = qcReportService.createReport(report);

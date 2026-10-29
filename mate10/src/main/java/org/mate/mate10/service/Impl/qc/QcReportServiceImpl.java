@@ -311,7 +311,7 @@ public class QcReportServiceImpl implements QcReportService {
             log.warn("[Purge] 删除附件失败(不影响数据): {} , {}", fileUrl, e.getMessage());
         }
     }
-    //请理结论档案(report_memory)
+    //清理结论档案(report_memory)
     //report_no是业务编号,可能被重复使用,不清会在ChatContextBUilder读到上一个旧结论
     //chat_message是用户会话资产,report_no删除会破坏别人会话的完整性
     private void purgeMemory(String reportNo) {
