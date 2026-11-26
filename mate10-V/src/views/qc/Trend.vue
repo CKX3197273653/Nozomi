@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import * as echarts from 'echarts'
 import {
   getTrendStats,
@@ -26,6 +26,39 @@ let lineChart = null
 
 //批次排名
 const batchList = ref([])
+//批次排名循环表
+const batchTableRef = ref(null)
+const AUTO_STEP = 0.6 //滚动像素
+const AUTO_INTERVAL = 40
+const VISIBLE_ROWS= 5 //不超行数不滚
+let batchScrollTimer = null
+const rankCount = computed(() => batchList.value?.length || 0)
+
+
+//行数超过可视行数时数据copy一份,过一半回跳
+const displayBatch = computed(()=>{
+  const list = batchList.value || []
+  return list.length > VISIBLE_ROWS ? [...list,...list] : list
+})
+function getScrollWrap(){
+  return batchTableRef.value?.$el?.querySelector('.el-scrollbar__wrap') || null
+}
+function startBatchAutoScroll(){
+  stopBatchAutoScroll()
+  if(rankCount.value <= VISIBLE_ROWS)return
+  const wrap = getScrollWrap()
+  if (!wrap)return;
+  batchScrollTimer = setInterval(() => {
+    const  half = wrap.scrollHeight / 2
+    if (half <= 0) return
+    wrap.scrollTop +=AUTO_STEP
+    if (wrap.scrollTop >= half) wrap.scrollTop -= half
+  },AUTO_INTERVAL)
+}
+function stopBatchAutoScroll(){
+  if (batchScrollTimer) clearInterval(batchScrollTimer)
+  batchScrollTimer = null
+}
 
 // 趋势折线图
 const initTrendChart = (data) => {
@@ -144,6 +177,9 @@ const loadData = async () => {
 
     // 批次排名表格
     batchList.value = Array.isArray(batchRes.data) ? batchRes.data : []
+    //表格等新数据渲染完成之后才有正确的 scrollHeight,要等待一次DOM更新
+    await nextTick()
+    startBatchAutoScroll()
   } catch (error) {
     console.error('加载趋势数据失败:', error)
   } finally {
@@ -164,6 +200,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  stopBatchAutoScroll()
   window.removeEventListener('resize', handleResize)
   trendChart && trendChart.dispose()
   lineChart && lineChart.dispose()
@@ -212,12 +249,20 @@ onBeforeUnmount(() => {
           <span>产品批次排名 TOP 10</span>
         </div>
         <el-table
-            :data="batchList"
-            style="width: 100%"
+            ref = "batchTableRef"
+            :data="displayBatch"
+            style="width: 96%"
             class="dark-table"
             stripe
+            height ="330px"
+            @mouseenter="stopBatchAutoScroll()"
+            @mouseleave="startBatchAutoScroll()"
         >
-          <el-table-column type="index" label="排名" width="70" align="center" />
+          <el-table-column label="排名" width="70" align="center">
+            <template #default="{$index}">
+              {{ rankCount ? ($index % rankCount)+1 : '-' }}
+            </template>
+          </el-table-column>
           <el-table-column prop="product_batch" label="批次号" min-width="140" />
           <el-table-column prop="production_line" label="产线" width="120" />
           <el-table-column prop="totalCount" label="质检数" width="100" align="center" />
@@ -235,6 +280,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/*滚动条内藏*/
+.table-container :deep(.el-scrollbar__bar) {
+  display: none;
+}
 .trend-page {
   color: #e0e0e0;
 }

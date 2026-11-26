@@ -5,6 +5,7 @@ import {
   getTrendStats,
   getDefectTypeStats,
   getProductionLineStats,
+  getReportOverview,
   getReportPage
 } from '@/api/qc'
 
@@ -207,31 +208,28 @@ const handleResize = () => {
 const loadData = async () => {
   try {
     // 并行请求所有数据
-    const [trendRes, defectTypeRes, productionLineRes, reportRes] = await Promise.all([
+    const [trendRes, defectTypeRes, productionLineRes, reportRes, overviewRes] = await Promise.all([
       getTrendStats(7),
       getDefectTypeStats(),
       getProductionLineStats(),
-      getReportPage({ pageNum: 1, pageSize: 15 })
+      getReportPage({ pageNum: 1, pageSize: 15 }),
+      getReportOverview()
     ])
 
     // 趋势数据
     const trendData = trendRes.data || []
     initTrendChart(trendData)
     const records = reportRes.data?.records || []
-    // 更新卡片数据
-    if (trendData.length > 0) {
-      const totalReports = trendData.reduce((sum, item) => sum + (item.totalCount || 0), 0)
-      const totalDefects = trendData.reduce((sum, item) => sum + (item.defectCount || 0), 0)
 
-      const qualifiedCount = records.filter(r =>
-          r.status === 'COMPLETED' && (!r.totalDefects || r.totalDefects === 0)).length
-      const passRate = totalReports > 0
-          ? ((qualifiedCount / totalReports) * 100).toFixed(1)
-          : 0
-      cardData.value[0].value = totalReports
-      cardData.value[2].value = totalDefects
-      cardData.value[1].value = passRate
-    }
+    const overview = overviewRes.data || {}
+    const totalReports = Number(overview.total || 0)
+    const qualifiedCount = Number(overview.qualified || 0)
+    cardData.value[0].value = totalReports
+    cardData.value[1].value = totalReports > 0
+        ? ((qualifiedCount / totalReports) * 100).toFixed(1)
+        : 0
+    cardData.value[2].value = Number(overview.defects || 0)
+    cardData.value[3].value = Number(overview.pending || 0)
     // 缺陷类型饼图
     initDefectTypeChart(defectTypeRes.data || [])
     // 产线统计柱状图
@@ -242,8 +240,6 @@ const loadData = async () => {
     recentReports.value = records
     scrollY.value = 0
     nextTick(startScrollCarousel)
-    const pendingCount = records.filter(r => r.status === 'PENDING').length
-    cardData.value[3].value = pendingCount
   } catch (error) {
     console.error('加载仪表盘数据失败:', error)
   }
@@ -288,22 +284,22 @@ onBeforeUnmount(()=>{
     </div>
   <!--趋势+缺陷-->
     <div class="chart-row">
-      <div class="chart-card tech-card">
+      <div class="chart-card tech-card" style="--card-color: #4a9eff">
         <div class="card-title">近7天质检趋势</div>
         <div ref="trendChartRef" class="chart-box"></div>
       </div>
-      <div class="chart-card tech-card">
+      <div class="chart-card tech-card" style="--card-color: #e6a23c">
         <div class="card-title">缺陷类型分布</div>
         <div ref="defectTypeChartRef" class="chart-box"></div>
       </div>
     </div>
   <!--产线统计+最近报告-->
     <div class="chart-row">
-      <div class="chart-card tech-card">
+      <div class="chart-card tech-card" style="--card-color: #36cfc9">
         <div class="card-title">产线质检统计</div>
         <div ref="productionLineChartRef" class="chart-box"></div>
       </div>
-      <div class="chart-card tech-card">
+      <div class="chart-card tech-card" style="--card-color: #a78bfa">
       <div class="card-title">最近质检报告</div>
       <!-- 固定表头 -->
       <div class="report-header-row">
@@ -470,8 +466,38 @@ onBeforeUnmount(()=>{
   gap: 18px;
   margin-bottom: 24px;
 }
+/* 图表卡与顶部统计卡同款玻璃质感：左侧主题色光条 + 右上角光斑 + 悬停上浮发光 */
 .chart-card {
+  --card-color: #60a5fa;
+  position: relative;
+  overflow: hidden;
   padding: 18px !important;
+  transition: all 0.35s ease;
+}
+.chart-card::before {
+  content: '';
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 3px;
+  background: linear-gradient(180deg, var(--card-color) 0%, rgba(59, 130, 246, 0) 100%);
+  box-shadow: 0 0 12px var(--card-color);
+}
+.chart-card::after {
+  content: '';
+  position: absolute;
+  right: -40px; top: -40px;
+  width: 140px; height: 140px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--card-color) 20%, transparent) 0%, transparent 70%);
+  pointer-events: none;
+}
+.chart-card:hover {
+  border-color: rgba(125, 180, 255, 0.5);
+  box-shadow:
+      0 0 0 1px rgba(125, 180, 255, 0.22) inset,
+      0 6px 32px rgba(0, 0, 0, 0.55),
+      0 0 56px color-mix(in srgb, var(--card-color) 22%, transparent);
+  transform: translateY(-2px);
 }
 .chart-box {
   width: 100%;
