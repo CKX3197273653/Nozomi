@@ -798,6 +798,7 @@ management:
 | `getReport(reportId)`       | `QcReportService.getById`       | 报告背景                  |
 | `getDefects(reportId)`      | `QcDefectService.getByReportId` | 缺陷构成                  |
 | `searchKnowledge(question)` | `RagService.retrieve`           | 检索质量标准（只给素材，不让它二次生成）  |
+| `getProductionParams(reportId)` | `QcProductionParamService.getByReportId` | 生产参数实测值（温度/压力/湿度/速度/操作员/备注），判断工艺异常必查 |
 
 > ️ **安全边界**：`deleteReport` / `updateStatus` / `confirmDefect` **一律不暴露** ——
 > 即使被提示词注入，模型也只能读不能改。

@@ -304,6 +304,7 @@ Agent 则由**模型自主决定**调哪些工具、什么顺序 → 控制流�
 | `getReport(reportId)`       | `QcReportService.getById`       | 报告背景                                      |
 | `getDefects(reportId)`      | `QcDefectService.getByReportId` | 缺陷构成                                      |
 | `searchKnowledge(question)` | `RagService.retrieve`           | 检索质量标准（**用 retrieve 不用 ask**，只给素材不让它二次生成） |
+| `getProductionParams(reportId)` | `QcProductionParamService.getByReportId` | 生产参数实测值（温度/压力/湿度/速度/操作员/备注），判断工艺异常必查 |
 
 **️ 安全边界**：只暴露读操作 —— `deleteReport` / `updateStatus` / `confirmDefect` **一律不暴露**，
 即使被提示词注入，模型也只能读不能改。
@@ -905,11 +906,13 @@ npm run preview   # 预览构建结果
 
       **根治方案（已落地 ）**：Kafka 迁到 Docker（Linux 容器），
       配置见 `deploy/docker-compose.yml`：
-        - 双 listener：容器内 `kafka:9092`、宿主机 `host.docker.internal:9094`
+        - 双 listener：容器内 `kafka:9092`、宿主机 `localhost:9094`
           （`KAFKA_LISTENERS` / `KAFKA_ADVERTISED_LISTENERS` /
           `KAFKA_LISTENER_SECURITY_PROTOCOL_MAP` 三处同步 + 端口映射 `127.0.0.1:9094:9094`）
-        - 宿主机 hosts 需加 `127.0.0.1 host.docker.internal`（需管理员），
-          否则后端报无法解析该主机名
+        - 广告地址**用 `localhost` 而不是 `host.docker.internal`**：不必改宿主机 hosts，
+          也不怕 Docker Desktop 升级把 hosts 里自动写入的那段清掉。
+          （2026-11-26 踩过：Docker 升级后 hosts 条目消失 → 后端刷
+          `java.net.UnknownHostException: host.docker.internal`，Kafka 客户端一直在重试 metadata）
         - `application-dev.yml`：`bootstrap-servers: localhost:9094`
         - **验证结果**：后端启动零 Kafka 报错；`chat-topic` / `qc-report-topic`
           自动创建；`kafka-console-consumer` 消费到真实聊天消息 
@@ -972,9 +975,12 @@ npm run preview   # 预览构建结果
 ### Docker 部署注意
 
 - **Kafka 需要第二个 listener**：容器内访问必须走独立端口
-  （`listeners` 加 `PLAINTEXT_DOCKER://:9094`，
-  `advertised.listeners` 加 `PLAINTEXT_DOCKER://host.docker.internal:9094`，
-  `listener.security.protocol.map` 同步加映射），容器侧用 `host.docker.internal:9094`
+  （`listeners` 加 `PLAINTEXT_HOST://:9094`，
+  `advertised.listeners` 加 `PLAINTEXT_HOST://localhost:9094`，
+  `listener.security.protocol.map` 同步加映射），宿主机侧用 `localhost:9094`
+- **改完 kafka 的 environment 必须重建容器**：`docker compose up -d kafka`
+  （`restart` / `start` 不会重读 compose 里的 `environment`）。
+  判据看输出：出现 `Recreated` 才是配置真的变了；看到 `Started` 说明 compose 认为配置没变化
 - **Docker Desktop 重启后 Hyper-V 会动态圈占端口**：若报
   `An attempt was made to access a socket in a way forbidden`，
   用管理员执行 `net stop winnat` → `netsh int ipv4 add excludedportrange protocol=tcp startport=19530 numberofports=1` →
