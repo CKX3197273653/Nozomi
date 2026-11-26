@@ -1,6 +1,6 @@
 import request from '@/utils/request'
 
-// ==================== 报告管理 ====================
+//  报告管理 
 
 /** 分页查询报告列表 */
 export function getReportPage(params) {
@@ -12,6 +12,16 @@ export function getReportById(id) {
   return request.get(`/api/qc/report/${id}`)
 }
 
+/** 归档分页（只含已归档，ADMIN） */
+export function getArchivedPage(params) {
+  return request.get('/api/qc/report/archived/page', { params })
+}
+
+/** 归档单详情（含归档人用户名，ADMIN） */
+export function getArchivedById(id) {
+  return request.get(`/api/qc/report/archived/${id}`)
+}
+
 /** 上传质检报告文件 */
 export function uploadReport(formData) {
   return request.post('/api/qc/report/upload', formData, {
@@ -19,22 +29,57 @@ export function uploadReport(formData) {
   })
 }
 
+/** 从文件识别头部字段：同步解析、只读不写（临时文件服务端用完即删） */
+export function parseReportPreview(formData) {
+  return request.post('/api/qc/report/parse-preview', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 60000
+  })
+}
+
+/** 手工填表建单（无源文件，创建即 COMPLETED） */
+export function createManualReport(data) {
+  return request.post('/api/qc/report/manual', data)
+}
+
 /** 更新报告状态 */
 export function updateReportStatus(id, status) {
   return request.put(`/api/qc/report/${id}/status`, null, { params: { status } })
 }
 
-/** 删除报告 */
+/** 归档报告（软删除：编号仍被占用，可恢复） */
 export function deleteReport(id) {
   return request.delete(`/api/qc/report/${id}`)
 }
 
-/** 根因分析 */
-export function analyzeRootCause(id) {
-  return request.get(`/api/qc/report/${id}/root-cause`)
+/** 取消归档（恢复） */
+export function unarchiveReport(id) {
+  return request.put(`/api/qc/report/${id}/unarchive`)
 }
 
-// ==================== 趋势统计 ====================
+/** 彻底删除（物理删除，编号释放，不可恢复） */
+export function purgeReport(id) {
+  return request.delete(`/api/qc/report/${id}/purge`)
+}
+
+/** 根因分析 - 读档案(GET,不触发AI) */
+export function getRootCause(id) {
+  return request.get(`/api/qc/report/${id}/root-cause`)
+}
+/** 根因分析 - 触发分析(POST,overwrite=true覆盖重跑) */
+export function triggerRootCause(id, overwrite = false) {
+  return request.post(`/api/qc/report/${id}/root-cause`, null, {
+    params: { overwrite },
+    timeout: 120000
+  })
+}
+
+//  趋势统计 
+
+/** 仪表盘概览 */
+export function getReportOverview() {
+  return request.get('/api/qc/report/stats/overview')
+}
 
 /** 按时间趋势统计 */
 export function getTrendStats(days = 7) {
@@ -51,7 +96,7 @@ export function getProductBatchStats(limit = 10) {
   return request.get('/api/qc/report/stats/product-batch', { params: { limit } })
 }
 
-// ==================== 缺陷管理 ====================
+//  缺陷管理 
 
 /** 根据报告ID查缺陷列表 */
 export function getDefectsByReportId(reportId) {
@@ -81,7 +126,7 @@ export function getDefects3D(reportId) {
   return request.get(`/api/qc/defect/3d/${reportId}`)
 }
 
-// ==================== 生产参数 ====================
+//  生产参数 
 
 /** 根据报告ID查生产参数 */
 export function getParamByReportId(reportId) {

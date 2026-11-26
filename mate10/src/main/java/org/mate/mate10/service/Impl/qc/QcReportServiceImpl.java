@@ -8,32 +8,37 @@ import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import lombok.extern.slf4j.Slf4j;
-import org.mate.mate10.common.AiResultParser;
-import org.mate.mate10.common.EvictQcCache;
-import org.mate.mate10.common.QcSeverityUtil;
+import org.mate.mate10.common.*;
+import org.mate.mate10.common.qc.QcReportStatus;
+import org.mate.mate10.common.qc.QcSeverityUtil;
 import org.mate.mate10.config.ChatModelFactory;
 import org.mate.mate10.dto.AiAnalysisResult;
 import org.mate.mate10.entity.qc.QcDefect;
 import org.mate.mate10.entity.qc.QcProductionParam;
 import org.mate.mate10.entity.qc.QcReport;
+import org.mate.mate10.entity.qc.QcRootCause;
 import org.mate.mate10.mapper.qc.QcDefectMapper;
 import org.mate.mate10.mapper.qc.QcProductionParamMapper;
 import org.mate.mate10.mapper.qc.QcReportMapper;
+import org.mate.mate10.mapper.qc.QcRootCauseMapper;
 import org.mate.mate10.repository.ReportMemoryRepository;
 import org.mate.mate10.service.FileParseService;
 import org.mate.mate10.service.qc.QcDefectService;
 import org.mate.mate10.service.qc.QcProductionParamService;
 import org.mate.mate10.service.qc.QcReportService;
+import org.mate.mate10.service.qc.QcReportNoConflictResolver;
+import org.mate.mate10.service.qc.QcRootCausePersistenceService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.CacheManager;
-import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
-import java.nio.file.Paths;
 import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -66,6 +71,14 @@ public class QcReportServiceImpl implements QcReportService {
     private QcAnalysisResultApplier analysisResultApplier;
     @Autowired
     private ReportMemoryRepository repository;
+    @Autowired
+    private QcReportNoConflictResolver conflictResolver;
+    @Autowired
+    private QcRootCauseMapper qcRootCauseMapper;
+    @Autowired
+    private QcRootCausePersistenceService rootCausePersistenceService;
+    @Autowired
+    private QcReportStatusMachine statusMachine;
 
 
     @Override
@@ -91,10 +104,9 @@ public class QcReportServiceImpl implements QcReportService {
 
     //读取文件内容
     private String readFileContent(String fileUrl, String fileType) {
-        // 现在调用 FileParseService
-        return fileParseService.parseFileContent(fileUrl, fileType);
+        java.nio.file.Path file = AttachmentResolver.resolve(fileUrl);
+        return fileParseService.parseFileContent(file == null ? fileUrl : file.toString(), fileType);
     }
-
 
     //调用AI识别缺陷
     private String callAiForAnalysis(Long reportId, String fileContent, String prompt) {
@@ -160,49 +172,6 @@ public class QcReportServiceImpl implements QcReportService {
                 "如果报告中没有发现缺陷,defects 输出空数组 []";
     }
 
-    private java.util.List<org.mate.mate10.entity.qc.QcDefect> parseAiResponse(String aiResponse, Long reportId) {
-        java.util.List<org.mate.mate10.entity.qc.QcDefect> defects = new java.util.ArrayList<>();
-
-        try {
-            // 清理 AI 返回内容
-            String cleanedResponse = cleanJsonResponse(aiResponse);
-
-            // 解析 JSON
-            com.fasterxml.jackson.databind.JsonNode root =
-                    new com.fasterxml.jackson.databind.ObjectMapper().readTree(cleanedResponse);
-
-            com.fasterxml.jackson.databind.JsonNode defectsNode = root.get("defects");
-            if (defectsNode == null || !defectsNode.isArray()) {
-                log.warn("AI分析: 返回格式错误,没有 defects");
-                return defects;
-            }
-
-            // 遍历每个缺陷
-            for (com.fasterxml.jackson.databind.JsonNode defectNode : defectsNode) {
-                org.mate.mate10.entity.qc.QcDefect defect = new org.mate.mate10.entity.qc.QcDefect();
-                defect.setReportId(reportId);
-                defect.setDefectType(getTextOrDefault(defectNode, "defectType", "未知"));
-                defect.setDefectPosition(getTextOrDefault(defectNode, "defectPosition", "未知位置"));
-                defect.setSeverity(getTextOrDefault(defectNode, "severity", "MEDIUM"));
-                defect.setDescription(getTextOrDefault(defectNode, "description", ""));
-
-                double confidence = defectNode.has("confidence") ?
-                        defectNode.get("confidence").asDouble() : 80.0;
-                defect.setConfidence(java.math.BigDecimal.valueOf(confidence));
-                defect.setIsConfirmed(0);
-
-                defects.add(defect);
-            }
-
-            log.info("AI分析：解析完成，识别到 {} 个缺陷", defects.size());
-
-        } catch (Exception e) {
-            throw new IllegalStateException("AI 返回内容无法解析为 JSON：" + e.getMessage(), e);
-        }
-
-        return defects;
-    }
-
     private String cleanJsonResponse(String response) {
         if (response == null) return "{}";
         String s = response.trim();
@@ -239,8 +208,23 @@ public class QcReportServiceImpl implements QcReportService {
     @Override
     @EvictQcCache
     public Long createReport(QcReport report) {
-        qcReportMapper.insert(report);
+        //初始状态唯一入口:无视客户端传的status,杜绝"生来COMPLETED"
+        report.setStatus(QcReportStatus.PENDING.name());
+        try {
+            qcReportMapper.insert(report);
+        } catch (DuplicateKeyException e) {
+            //编号唯一性靠 DB(uk_report_no),冲突后再诊断"是谁占着",不做事前预检
+            log.warn("[Conflict] 报告编号 {} 插入冲突: {}", report.getReportNo(),
+                    e.getMostSpecificCause().getMessage());
+            throw new IllegalStateException(conflictHint(report.getReportNo()));
+        }
         return report.getId();
+    }
+
+    //冲突文案:查得到就用人话,查不到给最朴素的兜底
+    private String conflictHint(String reportNo) {
+        String hint = conflictResolver.explain(reportNo);
+        return hint == null ? "报告编号 " + reportNo + " 已存在" : hint;
     }
 
     @Override
@@ -289,6 +273,9 @@ public class QcReportServiceImpl implements QcReportService {
         //物理删主表
         boolean ok = qcReportMapper.deleteRawById(id) > 0;
         if (ok){
+            //决策:qc_severity_log 刻意不删 —— 它冗余存了 report_no,是"这个编号被复用过"的证据。
+            //     代价是留孤儿行(report_id 指向已删报告);要串历史时按 report_no 查。
+            log.info("[Purge] 报告 id={} 编号={} 已物理删除(等级日志按决策保留)", id, raw.getReportNo());
             deleteAttachmentFile(raw.getFileUrl());
             purgeMemory(raw.getReportNo());
         }
@@ -298,19 +285,19 @@ public class QcReportServiceImpl implements QcReportService {
 
     private void deleteAttachmentFile(String fileUrl) {
         if (!StringUtils.hasText(fileUrl)) return;
+        java.nio.file.Path file = AttachmentResolver.resolve(fileUrl);
+        if (file == null) {
+            log.warn("[Purge] 附件无法解析(不存在或不在 uploads/ 下),跳过: {}", fileUrl);
+            return;
+        }
         try {
-            java.nio.file.Path base = java.nio.file.Paths.get("uploads").toAbsolutePath().normalize();
-            java.nio.file.Path file = java.nio.file.Paths.get(fileUrl).toAbsolutePath().normalize();
-            if (!file.startsWith(base)) {
-                log.warn("[Purge] 附件不在 uploads/ 下,跳过: {}", file);
-                return;
-            }
             boolean deleted = java.nio.file.Files.deleteIfExists(file);
             log.info("[Purge] 删除附件 {} → {}", file, deleted ? "成功" : "文件不存在");
         } catch (Exception e) {
             log.warn("[Purge] 删除附件失败(不影响数据): {} , {}", fileUrl, e.getMessage());
         }
     }
+
     //清理结论档案(report_memory)
     //report_no是业务编号,可能被重复使用,不清会在ChatContextBUilder读到上一个旧结论
     //chat_message是用户会话资产,report_no删除会破坏别人会话的完整性
@@ -364,6 +351,23 @@ public class QcReportServiceImpl implements QcReportService {
         return qcReportMapper.selectByProductName(productName);
     }
 
+    //归档分页:走手写 SQL,Wrapper 会被 @TableLogic 自动补 deleted=0 -> 永远查不到归档行
+    @Override
+    public Page<QcReport> pageArchived(int pageNum, int pageSize, String reportNo, String productName) {
+        Page<QcReport> page = new Page<>(pageNum, pageSize);
+        //分页插件把结果塞回传入的 IPage,total 才是真值
+        qcReportMapper.selectArchivedPage(page,
+                StringUtils.hasText(reportNo) ? reportNo.trim() : null,
+                StringUtils.hasText(productName) ? productName.trim() : null);
+        return page;
+    }
+
+    @Override
+    public QcReport getArchivedById(Long id) {
+        if (id == null) return null;
+        return qcReportMapper.selectArchivedDetail(id);
+    }
+
     @Override
     public List<QcReport> getByStatus(String status) {
         return qcReportMapper.selectByStatus(status);
@@ -373,10 +377,8 @@ public class QcReportServiceImpl implements QcReportService {
     @Override
     @EvictQcCache
     public boolean updateStatus(Long id, String status) {
-        QcReport report = new QcReport();
-        report.setId(id);
-        report.setStatus(status);
-        return qcReportMapper.updateById(report) > 0;
+        //白名单 + CAS都在状态机里
+        return statusMachine.transition(id, status);
     }
 
     @Override
@@ -497,48 +499,160 @@ public class QcReportServiceImpl implements QcReportService {
     }
 
     @Override
-    public Map<String, Object> analyzeRootCause(Long reportId) {
-        long start = System.currentTimeMillis();
-        Map<String, Object> result = new java.util.HashMap<>();
-        try {
-            //查询列表
-            QcReport report = qcReportMapper.selectById(reportId);
-            if (report == null) {
-                result.put("error", "报告不存在");
-                return result;
-            }
-            //查询缺陷列表
-            List<QcDefect> defects = qcDefectService.getByReportId(reportId);
-            if (defects == null || defects.isEmpty()) {
-                result.put("error", "该报告暂无缺陷数据");
-                return result;
-            }
-
-
-            //查询生产参数
-            QcProductionParam param = qcProductionParamService.getByReportId(reportId);
-            if (param == null) {
-                result.put("error", "该报告暂无生产参数数据");
-                return result;
-            }
-            //构建根因分析
-            String prompt = buildRootCausePrompt(report, defects, param);
-            dev.langchain4j.data.message.ChatMessage userMessage = dev.langchain4j.data.message.UserMessage.from(prompt);
-            dev.langchain4j.model.chat.response.ChatResponse response = chatModelFactory.getChatModel().chat(userMessage);
-            String aiResponse = response.aiMessage().text();
-            log.debug("根因分析AI 返回长度" + (aiResponse != null ? aiResponse.length() : 0));
-            //解析
-            result = parseRootCauseResponse(aiResponse);
-            //附加原始数据
-            result.put("defectCount", defects.size());
-            result.put("severityLevel", report.getSeverityLevel());
-        } catch (Exception e) {
-            log.error("根因分析 失败" + e.getMessage(), e);
-            result.put("error", "根因分析失败：" + e.getMessage());
-        }
-        log.info("[L0] 根因分析完成，耗时 {} ms", System.currentTimeMillis() - start);
+    public Map<String, Object> countOverview() {
+        Map<String, Object> row = qcReportMapper.countOverview();
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("total", toLong(row, "total"));
+        result.put("qualified", toLong(row, "qualified"));
+        result.put("pending", toLong(row, "pending"));
+        result.put("defects", toLong(row, "defects"));
         return result;
     }
+
+    //SUM() 返回 DECIMAL,这里统一转 long
+    private long toLong(Map<String, Object> row, String key) {
+        Object value = row == null ? null : row.get(key);
+        return value instanceof Number n ? n.longValue() : 0L;
+    }
+
+    @Override
+    public Map<String, Object> getSavedRootCause(Long reportId) {
+        Map<String, Object> response = new HashMap<>();
+
+        QcRootCause saved = qcRootCauseMapper.selectByReportId(reportId);
+        if (saved == null){
+            response.put("exists", false);
+            return response;
+        }
+        response.put("exists", true);
+        response.put("analyzedAt", saved.getAnalyzedAt());
+        response.put("analyzedBy", saved.getAnalyzedBy());
+        try {
+            response.put("result", objectMapper.readValue(saved.getResult(), Map.class));
+        } catch (Exception e) {
+            // JSON 解析失败时返回原始文本，至少让页面能看到内容
+            response.put("result", saved.getResult());
+        }
+        return response;
+    }
+
+    @Override
+    public Map<String, Object> analyzeAndSaveRootCause(Long reportId, boolean overwrite, Long operatorId) {
+        long start = System.currentTimeMillis();
+        QcReport report = qcReportMapper.selectById(reportId);
+        Map<String, Object> result = new java.util.HashMap<>();
+        if (report == null) {
+            result.put("error", "报告不存在");
+            return result;
+        }
+        String status = report.getStatus();
+        if (!"COMPLETED".equals(status) && !"ROOT_CAUSE_COMPLETED".equals(status)) {
+            result.put("error", "报告尚未完成原生分析，不能做根因分析");
+            return result;
+        }
+        //有存档且不是覆盖重跑 -> 直接读档(顺带补同步状态)
+        QcRootCause saved = qcRootCauseMapper.selectByReportId(reportId);
+        if (saved != null && !overwrite) {
+            boolean synced = "COMPLETED".equals(status);
+            if (synced && !rootCausePersistenceService.syncStatus(reportId, "ROOT_CAUSE_COMPLETED")) {
+                result.put("error", "根因状态同步失败");
+                return result;
+            }
+            Map<String, Object> response = getSavedRootCause(reportId);
+            response.put("synced", synced);
+            return response;
+        }
+        //无存档或覆盖重跑 -> 现场分析
+        List<QcDefect> defects = qcDefectService.getByReportId(reportId);
+        if (defects == null || defects.isEmpty()) {
+            result.put("error", "该报告暂无缺陷数据");
+            return result;
+        }
+        QcProductionParam param = qcProductionParamService.getByReportId(reportId);
+        if (param == null) {
+            result.put("error", "该报告暂无生产参数数据");
+            return result;
+        }
+        String aiResponse;
+        try {
+            String prompt = buildRootCausePrompt(report, defects, param);
+            ChatResponse response = chatModelFactory.getChatModel().chat(UserMessage.from(prompt));
+            aiResponse = response.aiMessage().text();
+        } catch (Exception e) {
+            log.error("[RootCause] AI调用失败 reportId={}", reportId, e);
+            result.put("error", "根因分析失败：" + e.getMessage());
+            return result;
+        }
+        Map<String, Object> parsed = parseRootCauseResponse(aiResponse);
+        if (parsed.containsKey("error")) {
+            //解析失败必须显式返回,不能把空结论存进档案
+            return parsed;
+        }
+        String resultJson;
+        try {
+            resultJson = objectMapper.writeValueAsString(parsed);
+        } catch (Exception e) {
+            result.put("error", "根因结论序列化失败");
+            return result;
+        }
+        if (!rootCausePersistenceService.save(reportId, report.getReportNo(), resultJson, operatorId)) {
+            result.put("error", "根因结论入档失败");
+            return result;
+        }
+        //只有 COMPLETED 才需要同步;覆盖重跑时已是 ROOT_CAUSE_COMPLETED,不动状态
+        if ("COMPLETED".equals(status)
+                && !rootCausePersistenceService.syncStatus(reportId, "ROOT_CAUSE_COMPLETED")) {
+            result.put("error", "结论已入档,但状态同步失败(下次读取会自动补同步)");
+            return result;
+        }
+        log.info("[RootCause] 分析完成 reportId={} 耗时{}ms", reportId, System.currentTimeMillis() - start);
+        parsed.put("saved", true);
+        return parsed;
+    }
+
+//    @Override
+//    public Map<String, Object> analyzeRootCause(Long reportId) {
+//        long start = System.currentTimeMillis();
+//        Map<String, Object> result = new java.util.HashMap<>();
+//        try {
+//            //查询列表
+//            QcReport report = qcReportMapper.selectById(reportId);
+//            if (report == null) {
+//                result.put("error", "报告不存在");
+//                return result;
+//            }
+//            //查询缺陷列表
+//            List<QcDefect> defects = qcDefectService.getByReportId(reportId);
+//            if (defects == null || defects.isEmpty()) {
+//                result.put("error", "该报告暂无缺陷数据");
+//                return result;
+//            }
+//
+//
+//            //查询生产参数
+//            QcProductionParam param = qcProductionParamService.getByReportId(reportId);
+//            if (param == null) {
+//                result.put("error", "该报告暂无生产参数数据");
+//                return result;
+//            }
+//            //构建根因分析
+//            String prompt = buildRootCausePrompt(report, defects, param);
+//            dev.langchain4j.data.message.ChatMessage userMessage = dev.langchain4j.data.message.UserMessage.from(prompt);
+//            dev.langchain4j.model.chat.response.ChatResponse response = chatModelFactory.getChatModel().chat(userMessage);
+//            String aiResponse = response.aiMessage().text();
+//            log.debug("根因分析AI 返回长度" + (aiResponse != null ? aiResponse.length() : 0));
+//            //解析
+//            result = parseRootCauseResponse(aiResponse);
+//            //附加原始数据
+//            result.put("defectCount", defects.size());
+//            result.put("severityLevel", report.getSeverityLevel());
+//        } catch (Exception e) {
+//            log.error("根因分析 失败" + e.getMessage(), e);
+//            result.put("error", "根因分析失败：" + e.getMessage());
+//        }
+//        log.info("[L0] 根因分析完成，耗时 {} ms", System.currentTimeMillis() - start);
+//        return result;
+//    }
 
     //分析prompt
     private String buildRootCausePrompt(QcReport report, List<QcDefect> defects, QcProductionParam param) {

@@ -1,26 +1,70 @@
 <script setup>
-import {ref} from 'vue'
-import {useRoute} from 'vue-router'
+import {ref,computed} from 'vue'
+import {useRoute,useRouter} from 'vue-router'
+import {ElMessage} from 'element-plus'
 import {useUserStore} from "@/stores/user.js";
+import RainBackground from '@/components/RainBackground.vue'
 
 const route = useRoute()
+const router = useRouter()
 const sidebarOpen = ref(false)
-//从路由配置获取菜单项
-const menuItems = route.matched[0].children
-
 const userStore = useUserStore()
+//从路由配置获取菜单项,普通用户不显示meta.adminOnly页面
+const menuItems = computed(() =>
+    (route.matched[0]?.children || []).filter(
+        item => !item.meta?.adminOnly || userStore.isAdmin
+    )
+)
+// 带 meta.group 的相邻项折成一个二级菜单，其余保持平铺
+const menuTree = computed(() => {
+  const tree = []
+  const groups = new Map()
+  for (const item of menuItems.value) {
+    const group = item.meta?.group
+    if (!group) {
+      tree.push({ key: item.path, item })
+      continue
+    }
+    if (!groups.has(group)) {
+      const node = { key: 'group:' + group, title: group, icon: item.meta.groupIcon, items: [] }
+      groups.set(group, node)
+      tree.push(node)
+    }
+    groups.get(group).items.push(item)
+  }
+  return tree
+})
+const displayName = computed(
+    ()=> userStore.user?.nickname || userStore.user?.username || '未登录'
+)
+function handleLogout() {
+  userStore.logout()
+  ElMessage.success('已退出登录')
+  router.push('/login')
+}
+
 
 </script>
 
 <template>
 <div class="layout">
+  <RainBackground :opacity="0.78" :density="0.9" />
   <!--顶栏-->
   <header class="layout-header">
     <div class="header-left">
       <span class="header-title">智能质检分析平台</span>
     </div>
     <div class="header-right">
-      <span class="header-user">{{ userStore.user?.nickname || userStore.user?.username }}</span>
+      <!-- 用户信息 + 退出登录 -->
+      <div class="user-glass">
+        <el-icon class="user-icon"><UserFilled /></el-icon>
+        <span class="user-name" :title="displayName">{{ displayName }}</span>
+        <span class="user-sep"></span>
+        <button class="logout-btn" type="button" @click="handleLogout">
+          <el-icon><SwitchButton /></el-icon>
+          <span>退出登录</span>
+        </button>
+      </div>
     </div>
   </header>
   <!--触发条-->
@@ -28,24 +72,37 @@ const userStore = useUserStore()
 
   <!--隐藏式侧边栏-->
   <aside class="layout-sidebar" :class="{open: sidebarOpen}" @mouseleave="sidebarOpen=false" >
-    <el-menu :default-active="route.path" router class="sidebar-menu">
-      <el-menu-item v-for="item in menuItems" :key="item.path"
-                    :index="'/' + item.path">
-        <el-icon><component :is="item.meta.icon" /></el-icon>
-        <span>{{item.meta.title}}</span>
-      </el-menu-item>
+    <el-menu :default-active="route.path" :default-openeds="['group:报告管理']" router class="sidebar-menu">
+      <template v-for="node in menuTree" :key="node.key">
+        <el-sub-menu v-if="node.items" :index="node.key">
+          <template #title>
+            <el-icon><component :is="node.icon" /></el-icon>
+            <span>{{ node.title }}</span>
+          </template>
+          <el-menu-item v-for="item in node.items" :key="item.path" :index="'/' + item.path">
+            <el-icon><component :is="item.meta.icon" /></el-icon>
+            <span>{{ item.meta.title }}</span>
+          </el-menu-item>
+        </el-sub-menu>
+        <el-menu-item v-else :index="'/' + node.item.path">
+          <el-icon><component :is="node.item.meta.icon" /></el-icon>
+          <span>{{ node.item.meta.title }}</span>
+        </el-menu-item>
+      </template>
     </el-menu>
   </aside>
 
   <!--主内容区-->
   <main class="layout-main">
     <router-view/>
+
   </main>
 </div>
 </template>
 
 <style scoped>
 .layout {
+  position: relative;
   height: 100vh;
   background: #0a0e27;
   color: #e0e0e0;
@@ -66,9 +123,64 @@ const userStore = useUserStore()
   color: #4a9eff;
 }
 
-.header-user {
+.header-right {
+  display: flex;
+  align-items: center;
+}
+
+/*  用户信息 + 退出登录（毛玻璃，与 .tech-card 同风格）  */
+.user-glass {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, rgba(15, 30, 70, 0.55) 0%, rgba(10, 22, 54, 0.68) 100%);
+  border: 1px solid rgba(74, 158, 255, 0.22);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow:
+      0 0 0 1px rgba(74, 158, 255, 0.06) inset,
+      0 4px 18px rgba(0, 0, 0, 0.35);
+  transition: all 0.3s ease;
+}
+.user-glass:hover {
+  border-color: rgba(125, 180, 255, 0.45);
+  box-shadow:
+      0 0 0 1px rgba(125, 180, 255, 0.14) inset,
+      0 6px 24px rgba(0, 0, 0, 0.45);
+}
+.user-icon { color: #4a9eff; font-size: 15px; }
+.user-name {
   font-size: 14px;
-  color: #a0a0a0;
+  color: #cfe0f5;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;     /* 昵称太长就省略号，不撑破顶栏 */
+}
+.user-sep {
+  width: 1px;
+  height: 16px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.logout-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  color: #a0b6d0;
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.25s ease;
+}
+.logout-btn:hover {
+  color: #ff6b6b;
+  background: rgba(255, 107, 107, 0.1);   /* 危险动作 → 悬停变红 */
 }
 /*  触发条  */
 .sidebar-trigger {
@@ -86,7 +198,8 @@ const userStore = useUserStore()
   top: 60px;
   width: 200px;
   height: calc(100vh - 60px);
-  background: rgba(10, 14, 39, 0.95);
+  background: rgba(10, 18, 40, 0.72);
+  -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
   border-right: 1px solid rgba(255, 255, 255, 0.08);
   transform: translateX(-100%);
@@ -101,9 +214,33 @@ const userStore = useUserStore()
   background: transparent;
   border-right: none;
 }
+/* 二级菜单（报告管理 → 报告列表/报告归档）：EP 默认给嵌套 ul 白底，深色栏里会突兀 */
+.sidebar-menu :deep(.el-menu) {
+  background: transparent;
+}
+.sidebar-menu :deep(.el-menu-item),
+.sidebar-menu :deep(.el-sub-menu__title) {
+  background: transparent;
+  color: #cfe0f5;
+}
+.sidebar-menu :deep(.el-menu-item:hover),
+.sidebar-menu :deep(.el-sub-menu__title:hover) {
+  background: rgba(74, 158, 255, 0.12);
+  color: #7dd3fc;
+}
+.sidebar-menu :deep(.el-menu-item.is-active) {
+  background: rgba(74, 158, 255, 0.16);
+  color: #4a9eff;
+}
+.sidebar-menu :deep(.el-menu-item .el-icon),
+.sidebar-menu :deep(.el-sub-menu__title .el-icon) {
+  color: inherit;
+}
 
 /*  主内容区  */
 .layout-main {
+  position: relative;
+  z-index: 1;              /* 内容置于雨滴粒子层之上 */
   padding: 24px;
   height: calc(100vh - 60px);
   overflow-y: auto;

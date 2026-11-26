@@ -23,7 +23,13 @@ const routes = [
         path: 'report',
         name: 'Report',
         component: () => import('@/views/qc/Report.vue'),
-        meta: { title: '报告管理', icon: 'Document' }
+        meta: { title: '报告列表', icon: 'Document', group: '报告管理', groupIcon: 'Folder' }
+      },
+      {
+        path: 'archive',
+        name: 'Archive',
+        component: () => import('@/views/qc/Archive.vue'),
+        meta: { title: '报告归档', icon: 'Box', group: '报告管理', adminOnly: true }
       },
       {
         path: 'defect',
@@ -54,6 +60,12 @@ const routes = [
         name: 'Agent',
         component: () => import('@/views/qc/Agent.vue'),
         meta: { title: '质检 Agent', icon: 'MagicStick' }
+      },
+      {
+        path: 'monitor',
+        name: 'Monitor',
+        component: () => import('@/views/admin/Monitor.vue'),
+        meta: { title: '系统监控', icon: 'Monitor', adminOnly: true }
       }
     ]
   }
@@ -65,10 +77,25 @@ const router = createRouter({
 })
 router.beforeEach((to) => {
   const token = localStorage.getItem('token')
+  //一登陆再访问登录页 -> 首页
   if (to.path === '/login') {
     return token ? '/' : true
   }
-  return token ? true : '/login'
+  if (!token){
+    return '/login'
+  }
+  if(to.meta?.adminOnly){
+    let cached = null
+    try{
+      cached = JSON.parse(localStorage.getItem('user')||'null')
+    }catch{
+      cached = null
+    }
+    if(Number(cached?.userRole)!= 1){
+      return '/dashboard'
+    }
+  }
+  return true
 })
 
 export default router

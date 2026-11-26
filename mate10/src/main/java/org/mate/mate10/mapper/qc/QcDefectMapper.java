@@ -15,9 +15,15 @@ public interface QcDefectMapper extends BaseMapper<QcDefect> {
     @Select("SELECT * FROM qc_defect WHERE report_id = #{reportId} ORDER BY severity DESC")
     List<QcDefect> selectByReportId(Long reportId);
 
-    @Select("SELECT defect_type, COUNT(*) as defectCount FROM qc_defect GROUP BY defect_type ORDER BY defectCount DESC")
+    //统计口径:必须排除已归档报告 —— 归档不等于报告还在账上
+    //别名必须保持 defect_type / defectCount:前端 Dashboard、Defect 两个页面直接读这两个 key
+    @Select("SELECT d.defect_type AS defect_type, COUNT(*) AS defectCount FROM qc_defect d " +
+            "JOIN qc_report r ON r.id = d.report_id AND r.deleted = 0 " +
+            "GROUP BY d.defect_type ORDER BY defectCount DESC")
     List<Map<String, Object>> countByDefectType();
-    @Select("SELECT severity, COUNT(*) as count FROM qc_defect GROUP BY severity ORDER BY count DESC")
+    @Select("SELECT d.severity AS severity, COUNT(*) AS count FROM qc_defect d " +
+            "JOIN qc_report r ON r.id = d.report_id AND r.deleted = 0 " +
+            "GROUP BY d.severity ORDER BY count DESC")
     List<Map<String, Object>> countBySeverity();
 
     @Insert("<script>" +
@@ -28,11 +34,11 @@ public interface QcDefectMapper extends BaseMapper<QcDefect> {
             "</script>")
     int batchInsert(@Param("list") List<QcDefect> list);
 
-    // 按 批次号/生产线 模糊查询缺陷（关联报告表）
+    // 按 批次号/生产线 模糊查询缺陷（关联报告表,已归档报告不参与检索）
     @Select("<script>" +
             "SELECT d.* FROM qc_defect d " +
             "JOIN qc_report r ON d.report_id = r.id " +
-            "WHERE 1=1 " +
+            "WHERE r.deleted = 0 " +
             "<if test='productBatch != null and productBatch != \"\"'>" +
             "  AND r.product_batch LIKE CONCAT('%', #{productBatch}, '%')" +
             "</if>" +

@@ -32,6 +32,12 @@ public interface QcReportService {
                             String reportNo, String productName,
                             String productBatch, String productionLine,
                             String status);
+
+    //归档分页(只查 deleted=1)
+    Page<QcReport> pageArchived(int pageNum, int pageSize, String reportNo, String productName);
+
+    //归档单详情(带归档人用户名);不是归档行返回 null
+    QcReport getArchivedById(Long id);
     //产品名称查询
     List<QcReport> getByProductName(String productName);
     //状态查询
@@ -51,8 +57,12 @@ public interface QcReportService {
     List<Map<String, Object>> countByProductionLine();
     //产品批次缺陷统计
     List<Map<String, Object>> countByProductBatch(int limit);
+    //仪表盘概览统计
+    Map<String, Object> countOverview();
     //根因分析
-    Map<String, Object> analyzeRootCause(Long reportId);
+    Map<String, Object> getSavedRootCause(Long reportId);
+
+    Map<String, Object> analyzeAndSaveRootCause(Long reportId, boolean overwrite, Long operatorId);
 
     QcReport getByReportNo(String reportNo);
 }
