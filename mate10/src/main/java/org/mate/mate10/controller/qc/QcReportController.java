@@ -2,12 +2,20 @@ package org.mate.mate10.controller.qc;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.extern.slf4j.Slf4j;
+import org.mate.mate10.common.AttachmentResolver;
 import org.mate.mate10.common.ResultCode;
+import org.mate.mate10.common.qc.QcSeverityChangeType;
+import org.mate.mate10.service.qc.QcSeverityBackfillService;
+import org.mate.mate10.service.qc.QcSeverityGradingService;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.mate.mate10.common.Result;
+import org.mate.mate10.common.qc.QcReportFieldExtractor;
+import org.mate.mate10.dto.ManualReportRequest;
 import org.mate.mate10.dto.ReportAuditDTO;
 import org.mate.mate10.entity.qc.QcReport;
+import org.mate.mate10.service.FileParseService;
 import org.mate.mate10.service.ReportAuditService;
+import org.mate.mate10.service.qc.QcManualReportService;
 import org.mate.mate10.service.qc.QcReportService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
@@ -32,6 +40,14 @@ public class QcReportController {
     private ReportAuditService reportAuditService;
     @Autowired
     private org.mate.mate10.common.CurrentUserProvider currentUser;
+    @Autowired
+    private QcSeverityGradingService severityGradingService;
+    @Autowired
+    private QcSeverityBackfillService backfillService;
+    @Autowired
+    private FileParseService fileParseService;
+    @Autowired
+    private QcManualReportService manualReportService;
 
     private static final long MAX_FILE_SIZE = 20L * 1024 * 1024;
 
@@ -55,10 +71,7 @@ public class QcReportController {
         if (report.getProductName() == null || report.getProductName().isEmpty()) {
             return Result.error(ResultCode.BAD_REQUEST, "产品名称不能空");
         }
-        //默认值
-        if (report.getStatus() == null){
-            report.setStatus("PENDING");
-        }
+        //初始状态由 Service 强制 PENDING,客户端传什么都不算
         if (report.getInspectTime() == null){
             report.setInspectTime(LocalDateTime.now());
         }
@@ -81,6 +94,29 @@ public class QcReportController {
                 reportNo, productName, productBatch, productionLine, status);
         page.getRecords().forEach(this::fillFileExists);
         return Result.success(page);
+    }
+
+    //归档列表(ADMIN):@TableLogic 会把归档行挡在 Wrapper 之外,所以专门走手写 SQL
+    @PreAuthorize("hasRole('ADMIN')")
+    @GetMapping("/archived/page")
+    public Result<Page<QcReport>> archivedPage(
+            @RequestParam(defaultValue = "1") int pageNum,
+            @RequestParam(defaultValue = "10") int pageSize,
+            @RequestParam(required = false) String reportNo,
+            @RequestParam(required = false) String productName) {
+        return Result.success(qcReportService.pageArchived(pageNum, pageSize, reportNo, productName));
+    }
+
+    //归档单详情(ADMIN):带归档人用户名,供"查看"弹窗;只读,不触发任何 AI
+    @PreAuthorize("hasRole('ADMIN')")
+    @GetMapping("/archived/{id}")
+    public Result<QcReport> archivedDetail(@PathVariable Long id) {
+        QcReport report = qcReportService.getArchivedById(id);
+        if (report == null) {
+            return Result.error(ResultCode.NOT_FOUND, "归档报告不存在: " + id);
+        }
+        fillFileExists(report);
+        return Result.success(report);
     }
 
     //查询详细报告
@@ -154,6 +190,66 @@ public class QcReportController {
             return Result.error(ResultCode.ERROR, "文件上传失败：" + e.getMessage());
         }
     }
+
+    //从文件识别头部字段: 同步解析、只读不写(临时文件用完即删)
+    @PostMapping("/parse-preview")
+    public Result<Map<String, Object>> parsePreview(@RequestParam("file") MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            return Result.error(ResultCode.BAD_REQUEST, "文件不能空");
+        }
+        if (file.getSize() > MAX_FILE_SIZE) {
+            return Result.error(ResultCode.BAD_REQUEST,
+                    "文件超过 " + (MAX_FILE_SIZE / 1024 / 1024) + "MB，请压缩后重试");
+        }
+        String fileType = getFileType(file.getOriginalFilename());
+        if (fileType == null) {
+            return Result.error(ResultCode.BAD_REQUEST, "不支持的文件类型，仅支持 PDF、图片、Word、Excel");
+        }
+        if (!magicMatches(file, fileType)) {
+            return Result.error(ResultCode.BAD_REQUEST,
+                    "文件内容与扩展名不符（可能被改过后缀），请上传真实文件");
+        }
+
+        String fileUrl;
+        try {
+            fileUrl = saveFile(file);
+        } catch (IOException e) {
+            return Result.error(ResultCode.ERROR, "文件读取失败：" + e.getMessage());
+        }
+
+        String text;
+        try {
+            java.nio.file.Path path = AttachmentResolver.resolve(fileUrl);
+            text = fileParseService.parseFileContent(path == null ? fileUrl : path.toString(), fileType);
+        } catch (Exception e) {
+            //解析失败不阻断用户: 回填是锦上添花, 手填永远可用
+            log.warn("[Preview] 解析失败 fileType={} : {}", fileType, e.getMessage());
+            text = null;
+        } finally {
+            discardFile(fileUrl);
+        }
+
+        QcReportFieldExtractor.Extracted extracted = QcReportFieldExtractor.extract(text);
+        Map<String, Object> data = new java.util.LinkedHashMap<>();
+        data.put("fileType", fileType);
+        data.put("fields", extracted.recognized());
+        data.put("missing", extracted.missing());
+        data.put("textLength", text == null ? 0 : text.length());
+        data.put("textPreview", preview(text, 200));
+        log.info("[Preview] 文件类型={} 正文={}字 识别={}项 未识别={}",
+                fileType, data.get("textLength"), extracted.recognized().size(), extracted.missing());
+        return Result.success(data);
+    }
+
+    //手工填表建单: 无源文件, 创建即 COMPLETED（不走状态机, 因为创建不是流转）
+    @PostMapping("/manual")
+    public Result<QcManualReportService.SubmitResult> submitManual(@RequestBody ManualReportRequest request) {
+        Long uid = currentUser.userIdOrNull();
+        String operator = uid == null ? "SYSTEM" : "uid:" + uid;
+        QcManualReportService.SubmitResult result = manualReportService.submit(request, operator);
+        return Result.success(result);
+    }
+
         //更新报告
     @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/{id}/status")
@@ -253,20 +349,40 @@ public class QcReportController {
     }
     private void deleteUploadedFile(String fileUrl) {
         if (fileUrl == null || fileUrl.isBlank()) return;
+        java.nio.file.Path f = AttachmentResolver.resolve(fileUrl);
+        if (f == null) {
+            log.warn("[Upload] 附件无法解析(不存在或不在 uploads/ 下), 跳过清理: {}", fileUrl);
+            return;
+        }
         try{
-            Path base = Paths.get("uploads").toAbsolutePath().normalize();
-            Path f = Paths.get(fileUrl).toAbsolutePath().normalize();
-            if (!f.startsWith(base)) {
-                log.warn("[Upload] 附件不在 uploads/ 下, 跳过清理:{}",f);
-                return;
-            }
-            boolean deleted = Files.deleteIfExists(f);
+            boolean deleted = java.nio.file.Files.deleteIfExists(f);
             log.warn("[Upload] 落库失败, 已回滚附件 {} -> {}",f,deleted ? "已删除" : "文件不存在");
         }catch (Exception e){
-            //清理失败不掩盖原始异常,只记日志
             log.warn("[Upload] 回滚附件失败: {} , {}",fileUrl,e.getMessage());
         }
     }
+
+    //预演用的临时文件: 删就删了, 不能说成"落库失败回滚"(日志会误导排查)
+    private void discardFile(String fileUrl) {
+        if (fileUrl == null || fileUrl.isBlank()) return;
+        java.nio.file.Path f = AttachmentResolver.resolve(fileUrl);
+        if (f == null) return;
+        try {
+            java.nio.file.Files.deleteIfExists(f);
+            log.debug("[Preview] 临时文件已清理: {}", fileUrl);
+        } catch (Exception e) {
+            log.warn("[Preview] 临时文件清理失败: {} ({})", fileUrl, e.getMessage());
+        }
+    }
+
+    //正文预览: 压成单行, 只留前 max 字 —— 便于回答"为什么没识别到"
+    private String preview(String text, int max) {
+        if (text == null || text.isBlank()) return "";
+        String head = text.substring(0, Math.min(text.length(), 2000));
+        String flat = head.replaceAll("\\s+", " ").trim();
+        return flat.length() <= max ? flat : flat.substring(0, max) + "…";
+    }
+
     private boolean magicMatches(MultipartFile file, String fileType) {
         byte[] head;
         try (java.io.InputStream in = file.getInputStream()) {
@@ -314,21 +430,12 @@ public class QcReportController {
         report.setFileExists(attachmentExists(report.getFileUrl()));
     }
     private boolean attachmentExists(String fileUrl) {
-        if (!org.springframework.util.StringUtils.hasText(fileUrl)) {
-            return false;
-        }
-        try{
-            java.nio.file.Path base = java.nio.file.Paths.get("uploads").toAbsolutePath().normalize();
-            java.nio.file.Path file = java.nio.file.Paths.get(fileUrl).toAbsolutePath().normalize();
-            //历史数据是 /files/reportN.pdf(URL路径,不在uploads下) -> 视为缺失
-            if (!file.startsWith(base)) {
-                return false;
-            }
-            return java.nio.file.Files.isRegularFile(file);
-        }catch(Exception e){
-            log.warn("[Attachment] 检查附件失败: {} , {}", fileUrl, e.getMessage());
-            return false;
-        }
+        return AttachmentResolver.resolve(fileUrl) != null;
+    }
+
+    @GetMapping("/stats/overview")
+    public Result<Map<String, Object>> statsOverview() {
+        return Result.success(qcReportService.countOverview());
     }
 
     @GetMapping("/stats/trend")
@@ -348,13 +455,48 @@ public class QcReportController {
         List<Map<String, Object>> result = qcReportService.countByProductBatch(limit);
         return Result.success(result);
     }
-    //根因分析
+    //根因结论读取(读档案,不触发AI)
     @GetMapping("/{id}/root-cause")
-    public Result<Map<String, Object>> analyzeRootCause(@PathVariable Long id) {
-        Map<String, Object> result = qcReportService.analyzeRootCause(id);
+    public Result<Map<String, Object>> getRootCause(@PathVariable Long id) {
+        return Result.success(qcReportService.getSavedRootCause(id));
+    }
+
+    //根因分析触发(无档案->分析并入档; overwrite=true->覆盖重跑)
+    @PostMapping("/{id}/root-cause")
+    public Result<Map<String, Object>> analyzeRootCause(@PathVariable Long id,
+                                                        @RequestParam(defaultValue = "false") boolean overwrite) {
+        Long operatorId = currentUser.userIdOrNull();
+        Map<String, Object> result = qcReportService.analyzeAndSaveRootCause(id, overwrite, operatorId);
         if (result.containsKey("error")) {
-            return Result.error(ResultCode.ERROR, (String) result.get("error"));
+            return Result.error(ResultCode.ERROR, String.valueOf(result.get("error")));
         }
+        return Result.success(result);
+    }
+
+    //重算单份报告的机器等级 (规则调整后 / 修复脏数据时调用)   用POST 写库并追查审计行,不是幂等查询
+    @PreAuthorize("hasRole('ADMIN')")
+    @PostMapping("/{id}/recalculate-severity")
+    public Result<QcSeverityGradingService.RecalcResult> recalculateSeverity(@PathVariable Long id) {
+        Long uid = currentUser.userIdOrNull();
+        String operator = uid == null ? "SYSTEM" : "uid:" + uid;
+
+        QcSeverityGradingService.RecalcResult result =
+                severityGradingService.recompute(id, operator, QcSeverityChangeType.RECALC);
+        if (result == null) {
+            return Result.error(ResultCode.NOT_FOUND, "报告不存在或已归档: " + id);
+        }
+        return Result.success(result);
+    }
+
+    //全量回填:dryRun=true 只算不写(先看清单),false 才落库   影响所有报告,限 ADMIN
+    @PreAuthorize("hasRole('ADMIN')")
+    @PostMapping("/recalculate-severity")
+    public Result<QcSeverityBackfillService.RecalcAllResult> recalculateAllSeverity(
+            @RequestParam(defaultValue = "true") boolean dryRun) {
+        Long uid = currentUser.userIdOrNull();
+        String operator = uid == null ? "SYSTEM" : "uid:" + uid;
+
+        QcSeverityBackfillService.RecalcAllResult result = backfillService.recomputeAll(operator, dryRun);
         return Result.success(result);
     }
 }
