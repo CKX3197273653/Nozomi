@@ -5,6 +5,7 @@ import org.mate.mate10.common.ResultCode;
 import org.mate.mate10.entity.qc.QcDefect;
 import org.mate.mate10.service.qc.QcDefectService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -66,6 +67,7 @@ public class QcDefectController {
     }
 
     //人工确认
+    @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/{id}/confirm")
     public Result<Void> confirmDefect(@PathVariable() Long id){
         boolean success = qcDefectService.confirmDefect(id);
