@@ -1,4 +1,4 @@
-package org.mate.mate10.agent;
+package org.mate.mate10.agent.qc;
 
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;

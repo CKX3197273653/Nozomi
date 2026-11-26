@@ -5,6 +5,8 @@ import dev.langchain4j.model.ollama.OllamaChatModel;
 import dev.langchain4j.model.openai.OpenAiChatModel;
 import dev.langchain4j.service.AiServices;
 import org.mate.mate10.agent.*;
+import org.mate.mate10.agent.qc.QcAgentTools;
+import org.mate.mate10.agent.qc.QcAnalysisAgent;
 import org.mate.mate10.config.CloudAiProperties;
 import org.mate.mate10.config.OllamaProperties;
 import org.springframework.context.annotation.Bean;

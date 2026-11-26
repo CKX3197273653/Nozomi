@@ -2,7 +2,7 @@ package org.mate.mate10.controller.qc;
 
 import lombok.extern.slf4j.Slf4j;
 import org.mate.mate10.agent.AgentFactory;
-import org.mate.mate10.agent.QcAnalysisAgent;
+import org.mate.mate10.agent.qc.QcAnalysisAgent;
 import org.mate.mate10.common.Result;
 import org.mate.mate10.common.ResultCode;
 import org.mate.mate10.config.ChatContextBuilder;
