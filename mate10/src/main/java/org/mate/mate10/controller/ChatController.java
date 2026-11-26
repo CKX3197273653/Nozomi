@@ -75,6 +75,10 @@ public class ChatController {
         if (chatId != null && !canAccessChat(chatId, userId)) {
             return Result.error(403, "无权访问会话");
         }
+        // 非流式同样要挡空问题：空串会白调一次模型，并写进 Mongo 会话记录
+        if (!org.springframework.util.StringUtils.hasText(message)) {
+            return Result.error(400, "问题不能为空");
+        }
         // 组装上下文
         List<ChatMessage> messages = chatContextBuilder.build(chatId, message, mode);
 

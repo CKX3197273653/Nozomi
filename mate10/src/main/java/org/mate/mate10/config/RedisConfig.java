@@ -26,6 +26,7 @@ public class RedisConfig {
                 .allowIfSubType("java.lang.")
                 .allowIfSubType("java.math.")
                 .allowIfSubType("java.time.")
+                .allowIfSubType("java.sql.")
                 .build();
         return GenericJacksonJsonRedisSerializer.builder()
                 .enableDefaultTyping(validator)

@@ -85,6 +85,19 @@ public class GlobalExceptionHandler {
         log.warn("权限不足，访问被拒绝");
         return Result.error(403, "没有权限");
     }
+    //非法参数(如未知状态值)
+    @ExceptionHandler(IllegalArgumentException.class)
+    public Result<?> handleIllegalArgument(IllegalArgumentException e) {
+        log.warn("非法参数: {}", e.getMessage());
+        return Result.error(ResultCode.BAD_REQUEST, e.getMessage());
+    }
+
+    //状态冲突(非法流转 / 并发修改)
+    @ExceptionHandler(IllegalStateException.class)
+    public Result<?> handleIllegalState(IllegalStateException e) {
+        log.warn("状态冲突: {}", e.getMessage());
+        return Result.error(ResultCode.CONFLICT, e.getMessage());
+    }
 
     //唯一约束,键取自MySQL 报错里的 for key
     private static final Map<String, String> UNIQUE_HINTS = Map.of(
