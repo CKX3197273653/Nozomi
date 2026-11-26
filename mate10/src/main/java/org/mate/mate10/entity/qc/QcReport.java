@@ -39,4 +39,25 @@ public class QcReport {
     //不落库
     @TableField(exist = false)
     private Boolean fileExists;
+
+    //不落库:归档人用户名(归档列表/详情 LEFT JOIN sys_user 取,列表页不显示,只在查看弹窗用)
+    @TableField(exist = false)
+    private String archivedByName;
+
+    //机器判定等级
+    private String machineSeverity;
+    //命中的规则码
+    private String machineSeverityRule;
+    //是否已被人工覆盖: 0-否 1-是
+    private Integer severityOverride;
+    //覆盖人
+    private String severityOverrideBy;
+    //覆盖时间
+    private LocalDateTime severityOverrideTime;
+    //覆盖理由
+    private String severityOverrideReason;
+    //零件是否不可用/整批报废: 0-否 1-是
+    private Integer scrap;
+
+
 }

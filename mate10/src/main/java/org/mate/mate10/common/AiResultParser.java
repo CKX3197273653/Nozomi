@@ -3,6 +3,7 @@ package org.mate.mate10.common;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.mate.mate10.common.qc.QcSeverity;
 import org.mate.mate10.dto.AiAnalysisResult;
 import org.mate.mate10.entity.qc.QcDefect;
 import org.mate.mate10.entity.qc.QcProductionParam;
@@ -80,16 +81,19 @@ public class AiResultParser {
         return list;
     }
 
-    //severity归一化成表里约定的四个值
+    //缺陷等级归一：统一走 QcSeverity 词表，输出中文五级（= 库里唯一合法值）
+    //原实现写英文字面量且把"严重"判成 CRITICAL，是 severity 列中英混杂、等级被抬高的根因
     private String normalizeSeverity(String raw) {
         if (!StringUtils.hasText(raw)) {
-            return "MEDIUM";
+            return QcSeverity.GENERAL.label();
         }
-        String s = raw.trim().toUpperCase();
-        if (s.contains("CRITICAL") || s.contains("致命") || s.contains("严重")) return "CRITICAL";
-        if (s.contains("HIGH") || s.contains("高")) return "HIGH";
-        if (s.contains("LOW") || s.contains("低") || s.contains("轻微")) return "LOW";
-        return "MEDIUM";
+        QcSeverity s = QcSeverity.parse(raw);
+        //"合格"不是缺陷等级;认不出的值也不许静默变"合格",一律按"一般"兜底并留日志
+        if (s == null || s == QcSeverity.QUALIFIED) {
+            log.warn("[AI] 缺陷等级不可识别,按一般处理: {}", raw);
+            return QcSeverity.GENERAL.label();
+        }
+        return s.label();
     }
 
     //生产参数

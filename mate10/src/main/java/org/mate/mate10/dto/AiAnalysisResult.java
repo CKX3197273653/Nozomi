@@ -28,4 +28,7 @@ public class AiAnalysisResult {
     public boolean hasParam() {
         return param != null;
     }
+
+    //整批报废 / 零件不可用. null = AI 没给出(不能当 false,会覆盖人工纠正)
+    private Boolean scrap;
 }

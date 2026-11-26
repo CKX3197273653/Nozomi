@@ -2,13 +2,15 @@
 import { ref, reactive, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as echarts from 'echarts'
+import { useUserStore } from '@/stores/user.js'
+import { severityMeta, severityKey, SEVERITY_ORDER } from '@/utils/severity'
 import {
   searchDefects,
   getDefectTypeStats,
   getDefectSeverityStats,
   confirmDefect
 } from '@/api/qc'
-
+const userStore = useUserStore()
 // 搜索条件
 const searchForm = reactive({
   productBatch: '',
@@ -24,17 +26,6 @@ let severityChart = null
 
 // 缺陷列表
 const defectList = ref([])
-
-//  严重程度映射
-const severityMap = {
-  LOW:      'info',
-  MEDIUM:   'warning',
-  HIGH:     'danger',
-  CRITICAL: 'danger'
-}
-const severityTextMap = {
-  LOW: '轻微', MEDIUM: '一般', HIGH: '严重', CRITICAL: '致命'
-}
 
 //  缺陷类型饼图
 const initTypeChart = (data) => {
@@ -82,21 +73,32 @@ const initTypeChart = (data) => {
 //  严重程度饼图
 const initSeverityChart = (data) => {
   if (!severityChartRef.value) return
+  // 历史数据中英文混存（「一般」和 MEDIUM 是同一档），先归一再合并，否则同一档被拆成两块饼
+  const merged = new Map()
+  data.forEach(item => {
+    const key = severityKey(item.severity || item.name) || 'UNKNOWN'
+    const n = Number(item.count ?? item.value ?? 0)
+    merged.set(key, (merged.get(key) || 0) + n)
+  })
+  // 固定顺序 + 逐块指定颜色：颜色跟语义走，不跟数组下标走
+  const slices = SEVERITY_ORDER
+      .filter(k => merged.has(k))
+      .map(k => ({ value: merged.get(k), name: severityMeta(k).text, itemStyle: { color: severityMeta(k).color } }))
+  if (merged.has('UNKNOWN')) {
+    slices.push({ value: merged.get('UNKNOWN'), name: '未知', itemStyle: { color: '#909399' } })
+  }
+
   severityChart = echarts.init(severityChartRef.value)
   severityChart.setOption({
     tooltip: { trigger: 'item', formatter: '{b}: {c}个 ({d}%)' },
-    legend: { bottom: '5%', left: 'center', textStyle: { color: '#a0a0a0' } },
+    legend: {  left: '5%', textStyle: { color: '#a0a0a0' } },
     series: [{
       name: '严重程度',
       type: 'pie',
       radius: ['40%', '70%'],
       avoidLabelOverlap: true,
       label: { show: true, formatter: '{b}\n{d}%', color: '#e0e0e0' },
-      data: data.map(item => ({
-        value: item.count    || item.value || 0,
-        name:  item.severity || item.name  || '未知'
-      })),
-      color: ['#f56c6c', '#e6a23c', '#909399']
+      data: slices
     }]
   })
 }
@@ -254,14 +256,15 @@ onBeforeUnmount(() => {
           :data="defectList"
           style="width: 100%"
           class="dark-table"
-          stripe
       >
-        <el-table-column prop="id" label="缺陷ID" width="100" />
+
+      <el-table-column prop="id" label="缺陷ID" width="100" />
         <el-table-column prop="defectType" label="缺陷类型" width="160" />
         <el-table-column prop="severity" label="严重程度" width="120">
           <template #default="{ row }">
-            <el-tag :type="severityMap[row.severity] || 'info'" size="small">
-              {{ severityTextMap[row.severity] || row.severity || '未知' }}
+            <el-tag :type="severityMeta(row.severity).type"
+                    :effect="severityMeta(row.severity).effect" size="small">
+              {{ severityMeta(row.severity).text }}
             </el-tag>
           </template>
         </el-table-column>
@@ -277,6 +280,7 @@ onBeforeUnmount(() => {
         <el-table-column label="操作" width="120" fixed="right">
           <template #default="{ row }">
             <el-button
+                v-if = "userStore.isAdmin"
                 size="small"
                 type="primary"
                 :disabled="row.isConfirmed === 1"
@@ -350,7 +354,10 @@ onBeforeUnmount(() => {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
   padding: 20px;
+  backdrop-filter: blur(8px) saturate(115%);
+  -webkit-backdrop-filter: blur(8px) saturate(115%);
 }
+
 .table-title {
   font-size: 16px;
   font-weight: 600;
@@ -371,31 +378,35 @@ onBeforeUnmount(() => {
   color: #a0a0a0;
 }
 
-/* 深色主题表格 */
+/* 深色主题表格：透明表身 + 翠绿表头 */
 .dark-table {
   background: transparent !important;
-  color: #e0e0e0 !important;
+  color: #e3eeea !important;
+}
+:deep(.dark-table) {
+  --el-table-bg-color: transparent;
+  --el-table-tr-bg-color: transparent;
+  --el-table-border-color: rgba(255, 255, 255, 0.08);
+  --el-table-row-hover-bg-color: rgba(0, 200, 155, 0.08);
 }
 :deep(.dark-table .el-table__inner-wrapper) {
   background: transparent;
 }
 :deep(.dark-table th.el-table__cell) {
-  background: rgba(255, 255, 255, 0.05) !important;
-  color: #a0a0a0 !important;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+  color: #d9f6ec !important;
+  font-weight: 600;
+  border-bottom: 1px solid rgba(0, 200, 155, 0.24) !important;
 }
 :deep(.dark-table td.el-table__cell) {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
 }
 :deep(.dark-table tr:hover > td.el-table__cell) {
-  background: rgba(255, 255, 255, 0.05) !important;
-}
-:deep(.dark-table .el-table__row.el-table__row--striped td.el-table__cell) {
-  background: rgba(255, 255, 255, 0.02) !important;
+  background: rgba(0, 200, 155, 0.08) !important;
 }
 :deep(.dark-table .el-table__empty-text) {
-  color: #a0a0a0;
+  color: #99aaa4;
 }
+
 
 /* 响应式:小屏幕单列显示 */
 @media (max-width: 1200px) {
