@@ -4,7 +4,10 @@ import { useRouter } from 'vue-router'
 import { User, Lock, Key } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { login, register } from '@/api/auth'
+import { useUserStore } from '@/stores/user.js'
+import RainBackground from '@/components/RainBackground.vue'
 
+const userStore = useUserStore()
 const router = useRouter()
 const activeTab = ref('login')
 const loginFormRef = ref(null)
@@ -38,7 +41,8 @@ const registerRules = {
   ],
   password: [
     { required: true, message: '请输入密码', trigger: 'blur' },
-    { min: 6, max: 20, message: '密码长度在 6 到 20 个字符', trigger: 'blur' }
+    { min: 8, max: 16, message: '密码长度在 8 到 16 个字符', trigger: 'blur' },
+    {pattern: /^\S+$/, message: '密码不能包含空格', trigger: 'blur'}
   ],
   confirmPassword: [
     { required: true, message: '请确认密码', trigger: 'blur' },
@@ -89,8 +93,9 @@ const handleLogin = async () => {
     loading.value = true
     try {
       const res = await login(loginForm.username, loginForm.password)
-      localStorage.setItem('token', res.data.token)
-      localStorage.setItem('user', JSON.stringify(res.data.user))
+      userStore.setToken(res.data.token)
+      userStore.setUser(res.data.user)
+      
       ElMessage.success('登录成功')
       router.push('/')
     } catch (error) {
@@ -138,6 +143,8 @@ const handleRegister = async () => {
 
 <template>
   <div class="login-container">
+    <!-- 背景 -->
+    <RainBackground :opacity="0.95" />
     <div class="login-card">
       <div class="login-header">
         <h2>智能质检</h2>
@@ -201,25 +208,27 @@ const handleRegister = async () => {
 
 <style scoped>
 .login-container {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 100vh;
-  background:
-      radial-gradient(ellipse at top left, rgba(30, 64, 175, 0.35) 0%, transparent 55%),
-      radial-gradient(ellipse at bottom right, rgba(59, 130, 246, 0.25) 0%, transparent 50%),
-      linear-gradient(180deg, #07112a 0%, #0a1636 100%);
+  background: linear-gradient(180deg, #030d0c 0%, #061613 100%);
 }
 .login-card {
+  position: relative;
+  z-index: 1;
   width: 420px;
   padding: 40px 36px;
-  background: linear-gradient(145deg, rgba(15, 30, 70, 0.9) 0%, rgba(10, 22, 54, 0.95) 100%);
-  border: 1px solid rgba(74, 158, 255, 0.3);
+  background: linear-gradient(145deg, rgba(8, 28, 24, 0.88) 0%, rgba(3, 16, 14, 0.94) 100%);
+  border: 1px solid rgba(0, 200, 155, 0.34);
   border-radius: 16px;
   box-shadow:
-      0 0 0 1px rgba(74, 158, 255, 0.12) inset,
-      0 10px 40px rgba(0, 0, 0, 0.6),
-      0 0 64px rgba(59, 130, 246, 0.18);
+      0 0 0 1px rgba(0, 200, 155, 0.12) inset,
+      0 10px 40px rgba(0, 0, 0, 0.65),
+      0 0 64px rgba(0, 190, 145, 0.30),
+      0 0 140px rgba(0, 190, 145, 0.16);
+  backdrop-filter: blur(6px);
 }
 .login-header {
   text-align: center;
@@ -228,7 +237,7 @@ const handleRegister = async () => {
 .login-header h2 {
   font-size: 24px;
   font-weight: 700;
-  background: linear-gradient(90deg, #60a5fa 0%, #a78bfa 100%);
+  background: linear-gradient(90deg, #00c49a 0%, #a8f0c6 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -236,8 +245,9 @@ const handleRegister = async () => {
 }
 .login-header p {
   font-size: 13px;
-  color: #64748b;
+  color: #5c7a72;
   margin: 0;
+  letter-spacing: 0.5px;
 }
 .login-tabs {
   margin-top: 20px;
@@ -254,36 +264,74 @@ const handleRegister = async () => {
   height: 42px;
   font-size: 16px;
   font-weight: 600;
-  border-radius: 10px;
-  background: linear-gradient(90deg, #1e3a8a 0%, #3b82f6 100%);
-  border: none;
-  box-shadow: 0 4px 16px rgba(59, 130, 246, 0.35);
+  letter-spacing: 1px;
+  border-radius: 12px;
+  color: #e9fff8;
+  background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.02) 55%, rgba(255, 255, 255, 0) 100%),
+      linear-gradient(135deg, rgba(0, 148, 122, 0.26) 0%, rgba(0, 74, 64, 0.14) 100%);
+  border: 1px solid rgba(170, 246, 216, 0.30);
+  backdrop-filter: blur(12px) saturate(140%);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.20),
+      inset 0 -1px 1px rgba(0, 0, 0, 0.16),
+      0 8px 20px rgba(0, 0, 0, 0.26);
+  transition:
+      transform 0.18s ease,
+      background 0.25s ease,
+      border-color 0.25s ease,
+      box-shadow 0.25s ease;
 }
 .login-btn:hover {
-  background: linear-gradient(90deg, #2563eb 0%, #60a5fa 100%);
-  box-shadow: 0 6px 24px rgba(59, 130, 246, 0.5);
+  transform: translateY(-2px);
+  color: #f2fffb;
+  background:
+      linear-gradient(180deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,.02) 55%, rgba(255,255,255,0) 100%),
+      linear-gradient(135deg, rgba(0,148,122,.26) 0%, rgba(0,74,64,.14) 100%);
+  border-color: rgba(186, 250, 224, 0.48);
+  box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.26),
+      inset 0 -1px 1px rgba(0, 0, 0, 0.14),
+      0 14px 28px rgba(0, 0, 0, 0.30),
+      0 0 22px rgba(0, 190, 145, 0.10);
+}
+.login-btn:active {
+  transform: translateY(0);
+  box-shadow:
+      inset 0 2px 6px rgba(0, 0, 0, 0.24),
+      0 4px 12px rgba(0, 0, 0, 0.22);
 }
 
-/* Element Plus 输入框深色适配 */
+/* Element Plus 输入框深色适配（绿色系） */
 :deep(.el-input__wrapper) {
-  background: rgba(15, 30, 70, 0.5) !important;
-  box-shadow: 0 0 0 1px rgba(74, 158, 255, 0.25) inset !important;
+  background: rgba(8, 28, 24, 0.55) !important;
+  box-shadow: 0 0 0 1px rgba(0, 200, 155, 0.30) inset !important;
   border-radius: 10px !important;
 }
 :deep(.el-input__wrapper.is-focus) {
-  box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.9) inset, 0 0 0 3px rgba(59, 130, 246, 0.25) !important;
+  box-shadow: 0 0 0 1px rgba(0, 220, 170, 0.95) inset, 0 0 0 3px rgba(0, 200, 155, 0.28) !important;
 }
 :deep(.el-input__inner) {
-  color: #e0e7ff !important;
+  color: #d8fff2 !important;
   height: 42px;
 }
 :deep(.el-input__inner::placeholder) {
-  color: #64748b !important;
+  color: #5c7a72 !important;
 }
+/* 全局 style.css 对 el-tabs 有 !important 蓝色覆盖；
+   此处同优先级但特异性更高（scoped 属性选择器 + !important），仅登录页局部生效 */
 :deep(.el-tabs__active-bar) {
-  background: linear-gradient(90deg, #60a5fa 0%, #a78bfa 100%);
+  background: linear-gradient(90deg, #00c49a 0%, #a8f0c6 100%) !important;
+  box-shadow: 0 0 10px rgba(0, 220, 170, 0.75) !important;
 }
 :deep(.el-tabs__item.is-active) {
-  color: #60a5fa;
+  color: #3be0ae !important;
+}
+:deep(.el-tabs__item) {
+  color: #8aa8a0 !important;
+}
+:deep(.el-tabs__nav-wrap::after) {
+  background: rgba(0, 200, 155, 0.20) !important;
 }
 </style>
