@@ -3,10 +3,12 @@ import { ref, reactive, nextTick, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   initQcKnowledge,
-  uploadKnowledge,
   clearKnowledge
 } from '@/api/rag'
 import {createChat,chatStream } from "@/api/chat.js";
+import { useUserStore } from '@/stores/user.js'
+
+const userStore = useUserStore()
 
 // 对话消息列表
 const messageList = ref([
@@ -42,11 +44,7 @@ const sending = ref(false)
 const mode = ref('qc')  // 'qc' = 质检问答, 'general' = 通用问答
 //知识库操作状态
 const initLoading = ref(false)
-const uploadLoading = ref(false)
 const clearLoading = ref(false)
-//上传对话框
-const uploadVisible = ref(false)
-const uploadFile = ref(null)
 // 自动滚动
 const chatBodyRef = ref(null)
 //滚动到底部
@@ -130,32 +128,6 @@ const handleInitKnowledge = async () => {
     initLoading.value = false
   }
 }
-//上传知识文件
-const handleUploadClick = () => {
-  uploadFile.value = null
-  uploadVisible.value = true
-}
-const handleFileChange = (file) => {
-  uploadFile.value = file.raw
-}
-const handleUploadSubmit = async () => {
-  if (!uploadFile.value) {
-    ElMessage.warning('请选择文件')
-    return
-  }
-  uploadLoading.value = true
-  try {
-    const formData = new FormData()
-    formData.append('file', uploadFile.value)
-    await uploadKnowledge(formData)
-    ElMessage.success('知识文件上传成功')
-    uploadVisible.value = false
-  } catch (error) {
-    console.error('上传知识文件失败:', error)
-  } finally {
-    uploadLoading.value = false
-  }
-}
 //清空知识库
 const handleClearKnowledge = () => {
   ElMessageBox.confirm(
@@ -221,7 +193,8 @@ onMounted(() => {
         <div class="sidebar-title">知识库管理</div>
 
         <!-- 操作按钮 -->
-        <div class="kb-actions">
+        <div class="kb-actions" v-if="userStore.isAdmin">
+
           <el-button
               type="primary"
               :loading="initLoading"
@@ -230,16 +203,6 @@ onMounted(() => {
           >
             <el-icon><MagicStick /></el-icon>
             初始化质检知识库
-          </el-button>
-
-          <el-button
-              type="success"
-              :loading="uploadLoading"
-              @click="handleUploadClick"
-              style="width: 100%"
-          >
-            <el-icon><Upload /></el-icon>
-            上传知识文件
           </el-button>
 
           <el-button
@@ -262,10 +225,10 @@ onMounted(() => {
           </el-radio-group>
           <div class="mode-tip">
             <span v-if="mode === 'qc'">
-              💡 基于质检知识库回答,需先初始化
+              💡 基于质检知识库回答,请先初始化
             </span>
             <span v-else>
-              💡 使用通用 AI,无需知识库
+              💡 使用通用 AI,知识库不参与回答
             </span>
           </div>
         </div>
@@ -346,32 +309,6 @@ onMounted(() => {
       </section>
     </div>
 
-    <!-- 上传知识文件对话框 -->
-    <el-dialog v-model="uploadVisible" title="上传知识文件" width="500px">
-      <el-upload
-          :auto-upload="false"
-          :limit="1"
-          :on-change="handleFileChange"
-          accept=".txt,.pdf,.doc,.docx,.md"
-          drag
-      >
-        <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
-        <div class="el-upload__text">
-          将文件拖到此处,或<em>点击上传</em>
-        </div>
-        <template #tip>
-          <div class="el-upload__tip">
-            支持 txt/pdf/doc/docx/md 格式
-          </div>
-        </template>
-      </el-upload>
-      <template #footer>
-        <el-button @click="uploadVisible = false">取消</el-button>
-        <el-button type="primary" :loading="uploadLoading" @click="handleUploadSubmit">
-          确认上传
-        </el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
