@@ -22,5 +22,11 @@ public class QcProductionParam {
     private String operator;
     private String remark;
 
+    private String temperatureUnit;
+    private String pressureUnit;
+    private String humidityUnit;
+    private String speedUnit;
+
+
     private LocalDateTime createTime;
 }
