@@ -30,8 +30,10 @@ spring:
 milvus:
   host: ${MILVUS_HOST:localhost}
   port: ${MILVUS_PORT:19530}
-  username: ${MILVUS_USERNAME:}
-  password: ${MILVUS_PASSWORD:}
+  #不能留空：langchain4j-milvus 1.14.1 的构造函数无条件调 withAuthorization(""), 空串直接抛
+  #"Username cannot be null or blank" → 启动失败。本地 Milvus 未开鉴权时会忽略这组凭据。
+  username: ${MILVUS_USERNAME:root}
+  password: ${MILVUS_PASSWORD:root}
 
 tesseract:
   path: ${TESSERACT_PATH:I:\OCR\tesseract-main}
@@ -44,6 +46,12 @@ mybatis-plus:
 app:
   error:
     detail: true
+  rag:
+    rerank:
+      #默认关: 本机没有 rerank 模型文件时, enabled=true 会让 CrossEncoderReranker 构造即抛 → 启动失败
+      #需要精排: 环境变量 APP_RAG_RERANK_ENABLED=true + RERANK_MODEL_PATH / RERANK_TOKENIZER_PATH
+      #(环境变量优先级高于本文件, 所以在 IDEA 里开也不会被这行挡住)
+      enabled: false
 
 logging:
   file:
