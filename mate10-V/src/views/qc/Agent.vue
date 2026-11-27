@@ -2,6 +2,7 @@
 import { ref, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import { agentStream } from '@/api/agent.js'
+import MarkdownView from '@/components/MarkdownView.vue'
 import {createChat} from "@/api/chat.js";
 
 const question = ref('')
@@ -102,6 +103,9 @@ async function send() {
     <!-- 标题 -->
     <div class="page-head">
       <h2>质检分析</h2>
+      <p class="sub">
+        可以问：某份报告的根因 / 全局合格率 / 产线对比 / 缺陷构成 —— 我会自己查数据库后回答
+      </p>
     </div>
 
     <!-- 输入区 -->
@@ -144,7 +148,9 @@ async function send() {
           <el-icon><Document /></el-icon>
           分析结论
         </div>
-        <pre class="answer-body">{{ answer }}</pre>
+        <div class="answer-body">
+          <MarkdownView :text="answer" :throttle="0" />
+        </div>
       </div>
 
       <!-- 错误 -->
@@ -279,14 +285,13 @@ async function send() {
   border-bottom: 1px solid rgba(74, 158, 255, 0.2);
 }
 .answer-body {
-  margin: 0;
   padding: 14px;
-  font-size: 13.5px;
-  line-height: 1.8;
-  color: #d8dce8;
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-family: inherit;
+  /*
+   * 这里【不能】再写 white-space: pre-wrap:
+   * markdown-it 输出的 HTML 里, 块元素之间是有换行符的("</h2>\n<p>"),
+   * pre-wrap 会把这些换行【当作文本换行渲染】→ 每个标题/段落之间多出一整行空白。
+   * 纯文本时代靠它保留换行, 现在是 HTML 结构自己负责排版, 必须去掉。
+   */
 }
 
 .hint {

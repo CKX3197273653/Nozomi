@@ -6,6 +6,7 @@ import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import App from './App.vue'
 import router from './router'
 import './style.css'
+import './styles/markdown.css'   // Markdown 渲染区排版(v-html 内容不带 scoped 属性, 必须是全局样式)
 
 const app = createApp(App)
 

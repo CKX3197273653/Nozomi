@@ -1,0 +1,148 @@
+/*
+ * Markdown 渲染区排版（全局, 供 Agent.vue / QA.vue 共用）
+ *
+ * 为什么放全局而不是组件 scoped:
+ *   v-html 插入的节点不带 scoped 的 data-v- 属性, 组件里的 .md-body h2 选择器匹配不到它们。
+ *   要么每个选择器套 :deep(), 要么放全局 —— 两个页面共用, 放全局更省事。
+ */
+
+.md-body {
+  font-size: 13.5px;
+  line-height: 1.8;
+  color: #d8dce8;
+  word-break: break-word;
+  overflow-x: auto;          /* 宽表格横向滚动, 不撑破气泡 */
+}
+
+.md-body > *:first-child { margin-top: 0; }
+.md-body > *:last-child  { margin-bottom: 0; }
+
+/* 标题: h2 是 Agent 四段结构的主标题(## 根因判断), 给左侧色条 */
+.md-body h1,
+.md-body h2,
+.md-body h3,
+.md-body h4 {
+  margin: 16px 0 8px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: #e8ecf5;
+}
+.md-body h1 { font-size: 17px; }
+.md-body h2 {
+  font-size: 15.5px;
+  padding-left: 10px;
+  border-left: 3px solid #4a9eff;
+}
+.md-body h3 { font-size: 14.5px; color: #a9c7ff; }
+.md-body h4 { font-size: 14px;   color: #a8b0c8; }
+
+.md-body p { margin: 8px 0; }
+
+.md-body strong { color: #ffffff; font-weight: 600; }
+.md-body em     { color: #c9d3e8; }
+
+.md-body ul,
+.md-body ol {
+  margin: 8px 0;
+  padding-left: 22px;
+}
+.md-body li { margin: 4px 0; }
+.md-body li::marker { color: #4a9eff; }
+.md-body li > ul,
+.md-body li > ol { margin: 4px 0; }
+
+.md-body blockquote {
+  margin: 10px 0;
+  padding: 8px 12px;
+  border-left: 3px solid rgba(74, 158, 255, 0.45);
+  background: rgba(74, 158, 255, 0.06);
+  border-radius: 0 4px 4px 0;
+  color: #a8b0c8;
+}
+
+.md-body code {
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  font-family: Consolas, Monaco, monospace;
+  font-size: 12.5px;
+  color: #ffd479;
+}
+.md-body pre {
+  margin: 10px 0;
+  padding: 10px 12px;
+  background: rgba(0, 0, 0, 0.3);
+  border-radius: 5px;
+  overflow-x: auto;
+  white-space: pre;          /* 代码块内部不能 wrap, 否则缩进全乱 */
+}
+.md-body pre code {
+  padding: 0;
+  background: none;
+  color: #c8d3e8;
+  font-size: 12.5px;
+}
+
+/* 表格: md 表格是"看起来乱"的最大来源, 边框 + 斑马纹 + 悬浮高亮 */
+.md-body table {
+  margin: 10px 0;
+  border-collapse: collapse;
+  min-width: 100%;
+  font-size: 13px;
+}
+.md-body th,
+.md-body td {
+  padding: 7px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  text-align: left;
+  vertical-align: top;
+}
+.md-body th {
+  background: rgba(74, 158, 255, 0.12);
+  color: #cfe0ff;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.md-body tbody tr:nth-child(even) td { background: rgba(255, 255, 255, 0.03); }
+.md-body tbody tr:hover td           { background: rgba(74, 158, 255, 0.08); }
+
+.md-body hr {
+  margin: 14px 0;
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.md-body a {
+  color: #4a9eff;
+  text-decoration: none;
+}
+.md-body a:hover { text-decoration: underline; }
+
+/* ---------- chart 代码块 → ECharts ---------- */
+.md-body .md-chart {
+  margin: 12px 0;
+  padding: 10px 8px 6px;
+  width: 100%;
+  min-width: 260px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 6px;
+  box-sizing: border-box;
+}
+
+/* 解析失败: 原代码块原样保留, 只在下面补一行原因 —— 绝不白屏 */
+.md-body .md-chart-error {
+  margin: 6px 0 10px;
+  padding: 6px 10px;
+  border-left: 2px solid rgba(248, 113, 113, 0.7);
+  background: rgba(248, 113, 113, 0.08);
+  border-radius: 0 4px 4px 0;
+  font-size: 12px;
+  color: #f0a5a5;
+}
+
+.md-body .md-chart-note {
+  margin: -6px 0 10px;
+  font-size: 11.5px;
+  color: #7a7f9a;
+}

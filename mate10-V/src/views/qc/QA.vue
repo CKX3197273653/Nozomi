@@ -6,6 +6,7 @@ import {
   clearKnowledge
 } from '@/api/rag'
 import {createChat,chatStream } from "@/api/chat.js";
+import MarkdownView from '@/components/MarkdownView.vue'
 import { useUserStore } from '@/stores/user.js'
 
 const userStore = useUserStore()
@@ -153,7 +154,7 @@ const handleClearKnowledge = () => {
 //切换模式
 const handleModeChange = (value) => {
   const tip = value === 'qc'
-      ? '已切换到「质检问答」模式,将基于质检知识库回答'
+      ? '已切换到「质检问答」模式:基于知识库查标准;数据统计类问题请用「质检 Agent」'
       : '已切换到「通用问答」模式,将使用通用 AI 回答'
   ElMessage.info(tip)
 }
@@ -225,11 +226,15 @@ onMounted(() => {
           </el-radio-group>
           <div class="mode-tip">
             <span v-if="mode === 'qc'">
-              💡 基于质检知识库回答,请先初始化
+              💡 检索的是你上传的<b>质量标准、判定规范</b>（需先初始化知识库）
             </span>
             <span v-else>
               💡 使用通用 AI,知识库不参与回答
             </span>
+            <!-- 定位引导: 本页没有数据库工具, 用户在这里问合格率一定会得到"我没有数据" -->
+            <div v-if="mode === 'qc'" class="tip-sub">
+              查合格率、趋势、产线对比这类<b>数据问题</b>,请用左侧「质检 Agent」—— 它有数据库查询工具
+            </div>
           </div>
         </div>
 
@@ -237,7 +242,8 @@ onMounted(() => {
         <div class="usage-tip">
           <div class="tip-title">使用说明</div>
           <ul class="tip-list">
-            <li>质检问答:先初始化知识库</li>
+            <li>质检问答:查标准与规范(先初始化知识库)</li>
+            <li>数据类问题:合格率 / 趋势 / 产线对比 → 用「质检 Agent」</li>
             <li>通用问答:可直接提问</li>
             <li>Enter 发送,Shift+Enter 换行</li>
           </ul>
@@ -276,7 +282,9 @@ onMounted(() => {
                 {{ msg.role === 'user' ? '我' : 'AI 助手' }}
               </div>
               <div class="message-text">
-                <pre v-if="msg.content">{{ msg.content }}</pre>
+                <!-- 只有 AI 回答走 Markdown; 用户自己的话原样显示, 不解析 -->
+                <MarkdownView v-if="msg.role === 'assistant' && msg.content" :text="msg.content" :live="msg.loading" />
+                <pre v-else-if="msg.content">{{ msg.content }}</pre>
                 <div v-if="msg.loading && !msg.content" class="loading-dots">
                   <span></span><span></span><span></span>AI 正在思考...</div>
               </div>
@@ -387,6 +395,24 @@ onMounted(() => {
   margin-top: 10px;
   font-size: 12px;
   color: #a0a0a0;
+}
+.mode-tip b {
+  color: #cfe0ff;
+  font-weight: 600;
+}
+.tip-sub {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-left: 2px solid rgba(74, 158, 255, 0.5);
+  background: rgba(74, 158, 255, 0.08);
+  border-radius: 0 4px 4px 0;
+  font-size: 12px;
+  line-height: 1.65;
+  color: #9fb4d4;
+}
+.tip-sub b {
+  color: #cfe0ff;
+  font-weight: 600;
 }
 
 /* 使用说明 */
@@ -515,6 +541,16 @@ onMounted(() => {
   word-wrap: break-word;
   margin: 0;
   font-family: inherit;
+}
+
+/*
+ * 含图表或表格的回答需要横向空间:
+ * 气泡是 inline-block(靠内容撑宽), 宽内容会被压到 min-width, 图表看着很局促。
+ * 只对包含 chart/table 的气泡放开到消息区宽度, 普通短回答仍然是紧凑气泡。
+ */
+.message-ai .message-text:has(.md-chart),
+.message-ai .message-text:has(table) {
+  width: 100%;
 }
 
 /* 加载动画 */
