@@ -456,6 +456,15 @@ onMounted(loadData)
       <el-button type="success" @click="handleUploadClick">
         <el-icon><Upload /></el-icon> 上传报告
       </el-button>
+      <!-- 全局操作放在工具栏: 它影响整个知识库, 与某一行报告无关 -->
+      <el-button
+          v-if="userStore.isAdmin"
+          :loading="kbUploadLoading"
+          @click="handleKbUploadClick"
+          style="color: darkgreen"
+      >
+        <el-icon><DocumentAdd /></el-icon> 上传知识
+      </el-button>
     </div>
 
     <!-- 表格 -->
@@ -487,7 +496,7 @@ onMounted(loadData)
         </el-table-column>
         <el-table-column prop="totalDefects"  label="缺陷数" width="90" align="center" />
         <el-table-column prop="createTime"    label="创建时间" min-width="160" align="center" />
-        <el-table-column label="操作" width="400" fixed="right" align="center">
+        <el-table-column label="操作" :width="userStore.isAdmin ? 320 : 200" fixed="right" align="center">
           <template #default="{ row }">
             <el-button size="small" @click="handleView(row)">查看</el-button>
             <el-button size="small" type="warning" @click="handleRootCause(row)">
@@ -505,14 +514,6 @@ onMounted(loadData)
                 @click="handlePurge(row)"
                 v-if="userStore.isAdmin"
             >彻底删除</el-button>
-            <el-button
-                v-if="userStore.isAdmin"
-                :loading="kbUploadLoading"
-                @click="handleKbUploadClick"
-                style="color: darkgreen"
-            >
-              <el-icon ><Select /></el-icon>知识
-            </el-button>
           </template>
         </el-table-column>
       </el-table>

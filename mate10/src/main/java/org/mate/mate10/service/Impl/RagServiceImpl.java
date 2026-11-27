@@ -1,6 +1,7 @@
 package org.mate.mate10.service.Impl;
 
 import dev.langchain4j.data.document.Document;
+import dev.langchain4j.data.document.Metadata;
 import dev.langchain4j.data.document.loader.FileSystemDocumentLoader;
 import dev.langchain4j.data.document.parser.TextDocumentParser;
 import dev.langchain4j.data.document.splitter.DocumentSplitters;
@@ -15,11 +16,14 @@ import dev.langchain4j.store.embedding.EmbeddingStore;
 import lombok.extern.slf4j.Slf4j;
 import org.mate.mate10.config.ChatModelFactory;
 import org.mate.mate10.config.RagProperties;
+import org.mate.mate10.dto.rag.RetrievalHit;
 import org.mate.mate10.service.RagService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -28,6 +32,10 @@ import java.util.stream.Collectors;
 @Slf4j
 @Service
 public class RagServiceImpl implements RagService {
+
+    //入库时间：排查"哪批数据是加 metadata 之前进的库"时唯一依据（老数据没有这个键）
+    public static final String INGESTED_AT_KEY = "ingestedAt";
+    private static final DateTimeFormatter TS_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     //文本转向量
     @Autowired
@@ -51,7 +59,11 @@ public class RagServiceImpl implements RagService {
     @Override
     public void addDocument(Path filePath) {
         Document document = FileSystemDocumentLoader.loadDocument(filePath, new TextDocumentParser());
-        storeDocument(document);
+        //loadDocument 只带 file_name / absolute_directory_path, 键名不统一
+        //这里统一成 source: 检索/展示只认一个键, 免得后面到处判断"到底读哪个"
+        Metadata metadata = document.metadata().copy()
+                .put(SOURCE_KEY, filePath.getFileName().toString());
+        storeDocument(Document.from(document.text(), metadata));
     }
 
     @Override
@@ -63,8 +75,17 @@ public class RagServiceImpl implements RagService {
 
     @Override
     public void addText(String text) {
-        Document document = Document.from(text);
-        storeDocument(document);
+        addText(text, null);
+    }
+
+    @Override
+    public void addText(String text, String source) {
+        Metadata metadata = new Metadata();
+        if (source != null && !source.isBlank()) {
+            metadata.put(SOURCE_KEY, source.trim());
+        }
+        metadata.put(INGESTED_AT_KEY, LocalDateTime.now().format(TS_FORMAT));
+        storeDocument(Document.from(text, metadata));
     }
 
     private void storeDocument(Document document) {
@@ -77,6 +98,8 @@ public class RagServiceImpl implements RagService {
         List<Embedding> embeddings = embeddingModel.embedAll(segments).content();
         embeddingStore.addAll(embeddings, segments);
         luceneIndexer.addAll(segments);
+        log.info("[RAG] 入库 source={} 切块={} 原文={} 字",
+                sourceOf(document.metadata()), segments.size(), document.text().length());
     }
     //按 markdown 二级标题切分,保证一个chunk只讲一个主题   长字段按照字符兜底切分
     private List<TextSegment> splitByHeading(Document document) {
@@ -101,13 +124,24 @@ public class RagServiceImpl implements RagService {
             if (context.length() <= ragProperties.getMaxChunkChars()) {
                 result.add(TextSegment.from(context,document.metadata()));
             }else {
+                //必须把 metadata 一起传下去：Document.from(context) 会造一个空 metadata，
+                //长章节被兜底切分后 source 就丢了 —— 表现为"大文件里短章节能标来源、长章节标不出来"
                 result.addAll(
                         DocumentSplitters.recursive(ragProperties.getMaxChunkChars(),50)
-                                .split(Document.from(context))
+                                .split(Document.from(context, document.metadata()))
                 );
             }
         }
         return result;
+    }
+
+    //日志用的来源展示：没标注就是"未标注"，不要让 null 打成 "null"
+    private String sourceOf(Metadata metadata) {
+        if (metadata == null) {
+            return "未标注";
+        }
+        String source = metadata.getString(SOURCE_KEY);
+        return (source == null || source.isBlank()) ? "未标注" : source;
     }
     @Override
     public String ask(String question) {
@@ -130,13 +164,29 @@ public class RagServiceImpl implements RagService {
     }
 
     @Override
-    public String retrieve(String question) {
+    public List<RetrievalHit> retrieveHits(String question) {
         //混合检索(向量 + 关键词 + RRF融合)
-        List<String> hits = hybridRetriever.retrieve(question);
-        if (hits == null || hits.isEmpty()) {
+        List<RetrievalHit> hits = hybridRetriever.retrieve(question);
+        return hits == null ? List.of() : hits;
+    }
+
+    @Override
+    public String retrieve(String question) {
+        List<RetrievalHit> hits = retrieveHits(question);
+        if (hits.isEmpty()) {
             return null;
         }
-        return String.join("\n\n", hits);
+        return hits.stream()
+                .map(this::formatHit)
+                .collect(Collectors.joining("\n\n"));
+    }
+
+    //把来源显式写进资料正文：模型看到的每一段都自带出处，回答时才可能引用它
+    private String formatHit(RetrievalHit hit) {
+        if (!hit.hasSource()) {
+            return hit.text();
+        }
+        return "【依据：" + hit.source() + "】\n" + hit.text();
     }
 
     @Override

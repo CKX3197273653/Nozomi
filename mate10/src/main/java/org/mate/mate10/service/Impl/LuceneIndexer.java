@@ -7,6 +7,7 @@ import org.apache.lucene.analysis.TokenStream;
 import org.apache.lucene.analysis.tokenattributes.CharTermAttribute;
 import org.apache.lucene.document.Document;
 import org.apache.lucene.document.Field;
+import org.apache.lucene.document.StoredField;
 import org.apache.lucene.document.StringField;
 import org.apache.lucene.document.TextField;
 import org.apache.lucene.index.DirectoryReader;
@@ -25,6 +26,8 @@ import org.apache.lucene.search.TermQuery;
 import org.apache.lucene.search.TopDocs;
 import org.apache.lucene.store.Directory;
 import org.apache.lucene.store.FSDirectory;
+import org.mate.mate10.dto.rag.RetrievalHit;
+import org.mate.mate10.service.RagService;
 import org.wltea.analyzer.lucene.IKAnalyzer;
 
 import java.nio.file.Files;
@@ -39,6 +42,8 @@ public class LuceneIndexer {
 
     private static final String F_TEXT = "text";
     private static final String F_UID  = "uid";
+    //StoredField: 只存不索引。source 不参与打分, 只用来在命中后带出来源
+    private static final String F_SOURCE = RagService.SOURCE_KEY;
 
     private static final Pattern ID_PATTERN = Pattern.compile("[A-Za-z]\\d{4,}");
     private static final float ID_BOOST = 5.0f;
@@ -67,6 +72,14 @@ public class LuceneIndexer {
                 Document doc = new Document();
                 doc.add(new StringField(F_UID, uidOf(seg), Field.Store.YES));
                 doc.add(new TextField(F_TEXT, seg.text(), Field.Store.YES));
+                //没有 source 的老数据不写这个 field：doc.get(F_SOURCE) 返回 null，
+                //展示层降级成"无依据"，不会因为缺字段报错
+                String source = (seg.metadata() == null || !seg.metadata().containsKey(RagService.SOURCE_KEY))
+                        ? null
+                        : seg.metadata().getString(RagService.SOURCE_KEY);
+                if (source != null && !source.isBlank()) {
+                    doc.add(new StoredField(F_SOURCE, source));
+                }
                 writer.addDocument(doc);
             }
             writer.commit();
@@ -76,8 +89,8 @@ public class LuceneIndexer {
         }
     }
 
-    public synchronized List<String> search(String question, int topK) {
-        List<String> result = new ArrayList<>();
+    public synchronized List<RetrievalHit> search(String question, int topK) {
+        List<RetrievalHit> result = new ArrayList<>();
         if (question == null || question.isBlank()) {
             return result;
         }
@@ -115,7 +128,8 @@ public class LuceneIndexer {
             TopDocs topDocs = searcher.search(query, topK);
             for (ScoreDoc sd : topDocs.scoreDocs) {
                 Document doc = searcher.doc(sd.doc);
-                result.add(doc.get(F_TEXT));
+                //老索引没有 F_SOURCE → of() 收敛成 null，调用方拿到 hasSource()=false
+                result.add(RetrievalHit.of(doc.get(F_TEXT), doc.get(F_SOURCE)));
             }
             log.info("[Lucene] 关键词检索命中 {} 条", result.size());
 
