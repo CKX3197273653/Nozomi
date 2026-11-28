@@ -40,6 +40,7 @@ mate10/data/
 # Opencode
 .opencode/
 opencode.json
+AGENTS.md
 # deepseek
 .dsh-bundles/
 
