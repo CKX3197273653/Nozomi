@@ -4,14 +4,20 @@ import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.message.SystemMessage;
 import dev.langchain4j.data.message.UserMessage;
+import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.mate.mate10.document.ChatMessageDocument;
 import org.mate.mate10.document.ReportMemoryDocument;
+import org.mate.mate10.dto.rag.RetrievalHit;
+import org.mate.mate10.dto.rag.SourceStat;
 import org.mate.mate10.service.MongoChatMessageService;
 import org.mate.mate10.service.RagService;
 import org.mate.mate10.service.ReportMemoryService;
+import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -28,6 +34,9 @@ public class ChatContextBuilder {
     private final RagService ragService;
     private final ReportMemoryService reportMemoryService;
 
+    //系统提示词正文（启动时读一次；路径见 app.chat.system-prompt）
+    private String systemPromptText;
+
     public ChatContextBuilder(MongoChatMessageService messageService,
                               RagService ragService,
                               ChatProperties chatProperties,
@@ -38,21 +47,59 @@ public class ChatContextBuilder {
         this.reportMemoryService = reportMemoryService;
     }
 
+    /**
+     * 启动即读、即校验，而不是等到第一次对话才炸。
+     *
+     * <p>提示词外置成文件后，「路径写错」「文件没打进 jar」「编码不对」这三类错误
+     * 都只在第一次对话时才暴露，而且表现为模型答得莫名其妙 —— 很难定位。
+     * 在启动阶段读一次，就能把它们变成一条明确的启动失败。</p>
+     */
+    @PostConstruct
+    void loadSystemPrompt() {
+        Resource resource = chatProperties.getSystemPrompt();
+        if (resource == null) {
+            throw new IllegalStateException("app.chat.system-prompt 未配置");
+        }
+        try {
+            this.systemPromptText = resource.getContentAsString(StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new IllegalStateException("读取系统提示词失败: " + resource, e);
+        }
+        log.info("[Prompt] system-prompt <- {} 共 {} 字符",
+                resource.getDescription(), systemPromptText.length());
+    }
+
     //聊天路径
     public List<ChatMessage> build(Long chatId, String question, String mode) {
+        return buildWithSources(chatId, question, mode).messages();
+    }
+
+    /**
+     * 一次检索同时产出「注入给模型的资料」和「给前端展示的依据」。
+     *
+     * <p>为什么必须一次：分成两次检索（模型一次、标签一次），两批结果不保证相同，
+     * 标签就可能显示"依据 A"，而模型实际读的是 B —— 那是假信息，比不显示更坏。</p>
+     */
+    public record BuiltContext(List<ChatMessage> messages, List<SourceStat> sources) {
+    }
+
+    public BuiltContext buildWithSources(Long chatId, String question, String mode) {
         List<ChatMessage> messages = new ArrayList<>();
-        messages.add(SystemMessage.from(chatProperties.getSystemPrompt()));
+        messages.add(SystemMessage.from(systemPromptText));
+        List<SourceStat> sources = List.of();
         if ("qc".equals(mode)) {
-            String context = ragService.retrieve(question);
+            List<RetrievalHit> hits = ragService.retrieveHits(question);
+            String context = ragService.format(hits);
             if (context != null && !context.isBlank()) {
                 messages.add(SystemMessage.from(
                         "以下是知识库检索到的参考资料,请优先依据它回答: \n\n" + context));
-                log.info("注入知识库资料{}字符", context.length());
+                sources = SourceStat.of(hits);
+                log.info("注入知识库资料{}字符,依据{}份", context.length(), sources.size());
             }
         }
         messages.addAll(recentHistory(chatId));
         messages.add(UserMessage.from(question));
-        return messages;
+        return new BuiltContext(messages, sources);
     }
 
     private List<ChatMessage> recentHistory(Long chatId) {

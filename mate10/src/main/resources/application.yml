@@ -9,6 +9,9 @@ spring:
     baseline-on-migrate: true
   application:
     name: mate10
+  # 提示词文件是按平台默认编码读的（LangChain4j 内部 new Scanner(InputStream)），
+  # JVM 不是 UTF-8 会静默乱码；这里让它在启动阶段就直接失败（FileEncodingApplicationListener）
+  mandatory-file-encoding: UTF-8
   kafka:
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
@@ -46,7 +49,10 @@ app:
   chat:
     max-history-messages: 10
     max-history-chars: 2000
-    system-prompt: "你是质检知识助手，回答简洁、准确。"
+    # 正文在 classpath:prompts/chat.md
+    # 生产可用 CHAT_PROMPT_PATH=file:/etc/mate10/chat.md 外挂覆盖，不必重新打包
+    # 勿照抄 Agent 的提示词：chat 无工具，写"可查台账"会让它假装查过
+    system-prompt: ${CHAT_PROMPT_PATH:classpath:prompts/chat.md}
     agent-session-limit: 4
     agent-history-chars: 3000
 
@@ -63,7 +69,12 @@ management:
       export:
         enabled: true
 
-
-
-
-
+judge:
+  enabled: ${JUDGE_ENABLED:true}
+  base-url: https://api-inference.modelscope.cn/v1
+  api-key: ${MODELSCOPE_API_KEY}
+  model: ZhipuAI/GLM-5.2
+  temperature: 0.0
+  max-tokens: 2000
+  timeout-seconds: 60
+  max-retries: 1
