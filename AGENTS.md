@@ -17,8 +17,12 @@
 - JDK 17 = **Microsoft Build of OpenJDK 17**（本机 `JAVA_HOME=I:\JAVAgen`）
   >   **不能用 GraalVM**：Rerank 依赖的 `onnxruntime` 原生库在 GraalVM 的 `jvmci` 编译器下会报
   > `DLL初始化例程失败` / 崩溃，必须用标准 OpenJDK（HotSpot/C2）。详见「已知问题」。
-- Maven 3.8+（使用 IDEA 内置 Maven：
-  `I:\IDEA\IntelliJ IDEA 2023.3.3\plugins\maven\lib\maven3\bin\mvn.cmd`）
+- Maven 3.8+（用 IDEA 内置 Maven：
+  `I:\IDEA\IntelliJ IDEA 2026.1.5\plugins\maven\lib\maven3\bin\mvn.cmd`）
+  > **版本目录随 IDEA 升级会变**（2026-11 从 2023.3.3 升到 2026.1.5，旧路径失效过）。
+  > 路径报「找不到」时先 `Get-ChildItem I:\IDEA -Directory` 看当前版本号，再拼
+  > `/plugins/maven/lib/maven3/bin/mvn.cmd`，别照抄文档。
+  > 本机 `PATH` 里**没有** `mvn`，项目也**没有** `mvnw` —— 只能走这个全路径。
 
 ## 生产部署环境变量清单
 
