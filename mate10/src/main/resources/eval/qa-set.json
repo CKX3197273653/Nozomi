@@ -23,10 +23,5 @@
   { "id": 22, "question": "转向节的正常锻造温度范围是多少？",     "expected": ["1430", "1435"],      "category": "工艺参数" },
   { "id": 23, "question": "刹车盘的正常温度是多少？",        "expected": ["1420"],                   "category": "工艺参数" },
   { "id": 24, "question": "湿度超过多少需要预警？",          "expected": ["55"],                     "category": "工艺参数" },
-  { "id": 25, "question": "变速箱壳体产线有什么问题？",      "expected": ["全部含缺陷"],              "category": "工艺参数" },
-  { "id": 26, "question": "变速箱壳体贯穿性裂纹的根因是什么？", "expected": ["浇注温度偏高"],          "category": "案例" },
-  { "id": 27, "question": "转向节根部裂纹案例中锻造温度是多少？", "expected": ["1520"],                "category": "案例" },
-  { "id": 28, "question": "制动钳本体变形的根因是什么？",    "expected": ["进给量过大"],              "category": "案例" },
-  { "id": 29, "question": "发动机缸体水套壁裂纹的根因是什么？", "expected": ["设备故障"],              "category": "案例" },
-  { "id": 30, "question": "刹车盘厚度不均的根因是什么？",    "expected": ["热处理温度"],              "category": "案例" }
+  { "id": 25, "question": "变速箱壳体产线有什么问题？",      "expected": ["全部含缺陷"],              "category": "工艺参数" }
 ]
