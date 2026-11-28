@@ -44,6 +44,8 @@ public class LuceneIndexer {
     private static final String F_UID  = "uid";
     //StoredField: 只存不索引。source 不参与打分, 只用来在命中后带出来源
     private static final String F_SOURCE = RagService.SOURCE_KEY;
+    //origin 参与删除(deleteDocuments(Term)), 所以必须是可检索字段
+    private static final String F_ORIGIN = RagService.ORIGIN_KEY;
 
     private static final Pattern ID_PATTERN = Pattern.compile("[A-Za-z]\\d{4,}");
     private static final float ID_BOOST = 5.0f;
@@ -79,6 +81,14 @@ public class LuceneIndexer {
                         : seg.metadata().getString(RagService.SOURCE_KEY);
                 if (source != null && !source.isBlank()) {
                     doc.add(new StoredField(F_SOURCE, source));
+                }
+                //origin 必须是 StringField(indexed) 而不是 StoredField：
+                //后面要按 Term 删内置块,只存不索引的字段 deleteDocuments(Term) 匹配不到
+                String origin = (seg.metadata() == null || !seg.metadata().containsKey(RagService.ORIGIN_KEY))
+                        ? null
+                        : seg.metadata().getString(RagService.ORIGIN_KEY);
+                if (origin != null && !origin.isBlank()) {
+                    doc.add(new StringField(F_ORIGIN, origin, Field.Store.YES));
                 }
                 writer.addDocument(doc);
             }
@@ -146,6 +156,25 @@ public class LuceneIndexer {
             log.info("[Lucene] 索引已清空");
         } catch (Exception e) {
             log.error("[Lucene] 清空失败", e);
+        }
+    }
+
+    /**
+     * 只删指定出身的文档（内置/上传）。
+     *
+     * <p>和 {@link #clear()} 的区别：clear 是 deleteAll，这个是按 Term 删。
+     * 老索引里的文档没有 origin 字段，删不到 —— 与 Milvus 侧行为一致（同一份数据两边要么一起留要么一起删）。</p>
+     */
+    public synchronized void deleteByOrigin(String origin) {
+        if (origin == null || origin.isBlank()) {
+            return;
+        }
+        try {
+            writer.deleteDocuments(new Term(F_ORIGIN, origin));
+            writer.commit();
+            log.info("[Lucene] 已删除 origin={} 的文档", origin);
+        } catch (Exception e) {
+            log.error("[Lucene] 按 origin 删除失败：{}", origin, e);
         }
     }
 

@@ -1,5 +1,5 @@
 <script setup>
-import { ref, nextTick } from 'vue'
+import { ref, computed, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import { agentStream } from '@/api/agent.js'
 import MarkdownView from '@/components/MarkdownView.vue'
@@ -32,6 +32,26 @@ const handleNewChat = () => {
 }
 const statusText = (s) => ({ running: '调用中…', done: '完成', error: '失败' }[s] || s)
 const statusType = (s) => ({ running: 'warning', done: 'success', error: 'danger' }[s] || 'info')
+
+// 从 searchKnowledge 返回的【依据】汇总行里抽文件名与命中段数。
+// 为什么解析这一行、而不是数【依据：xxx】出现几次：工具结果后端截断到 800 字符，
+// 数出现次数会漏算；而汇总行是 RagService.format() 拼在最前面的，截断也保得住。
+const SOURCE_LINE = /【依据】([^\n]+)/
+const SOURCE_ITEM = /^(.+)\((\d+)段\)$/
+const sources = computed(() => {
+  const merged = new Map()
+  for (const s of steps.value) {
+    const line = SOURCE_LINE.exec(s.result || '')
+    if (!line) continue
+    for (const part of line[1].split('、')) {
+      const item = SOURCE_ITEM.exec(part.trim())
+      if (!item) continue
+      // 同一文件被多次检索命中时取较大值：它代表"一次检索里最多用到几段"
+      merged.set(item[1], Math.max(merged.get(item[1]) || 0, Number(item[2])))
+    }
+  }
+  return [...merged.entries()].map(([source, chunks]) => ({ source, chunks }))
+})
 
 function reset() {
   steps.value = []
@@ -150,6 +170,13 @@ async function send() {
         </div>
         <div class="answer-body">
           <MarkdownView :text="answer" :throttle="0" />
+        </div>
+        <!-- 依据：来自本轮所有 searchKnowledge 的检索汇总,后端已按文件聚合 -->
+        <div v-if="sources.length" class="answer-sources">
+          <span class="sources-label">依据</span>
+          <span v-for="s in sources" :key="s.source" class="source-tag">
+            {{ s.source }}<em class="source-chunks">命中 {{ s.chunks }} 段</em>
+          </span>
         </div>
       </div>
 
@@ -301,5 +328,35 @@ async function send() {
   padding: 20px 0;
   font-size: 14px;
   color: #7a7f9a;
+}
+
+/* 依据标签 */
+.answer-sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px 14px;
+}
+.sources-label {
+  font-size: 11px;
+  color: #7a7f9a;
+  letter-spacing: 1px;
+}
+.source-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(74, 158, 255, 0.28);
+  background: rgba(74, 158, 255, 0.08);
+  font-size: 11px;
+  color: #9dc4f5;
+  font-family: Consolas, Monaco, monospace;
+}
+.source-chunks {
+  font-style: normal;
+  color: #6f86a8;
 }
 </style>

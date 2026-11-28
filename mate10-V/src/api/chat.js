@@ -8,7 +8,7 @@ export function chatRecord(data) {
     return request.post('/ai/chatRecord', data)
 }
 
-export async function chatStream(data, onChunk) {
+export async function chatStream(data, onChunk, onSources) {
     const token = localStorage.getItem('token')
 
     const resp = await fetch('/ai/chat/stream', {
@@ -56,6 +56,16 @@ export async function chatStream(data, onChunk) {
             if (eventName === 'done'){
                 reader.cancel()
                 return
+            }
+            // 依据事件：后端在开始吐字前推一次 [{source, chunks}]
+            // 它和真正注入给模型的资料是同一批（不是前端另查一遍），所以标签不会说谎
+            if (eventName === 'sources') {
+                try {
+                    if (onSources) onSources(JSON.parse(data))
+                } catch (e) {
+                    console.warn('[chat] sources 解析失败：', data)
+                }
+                continue
             }
             if (data) onChunk(data)
         }

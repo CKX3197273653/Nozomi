@@ -13,10 +13,12 @@ import dev.langchain4j.model.ollama.OllamaChatModel;
 import dev.langchain4j.store.embedding.EmbeddingMatch;
 import dev.langchain4j.store.embedding.EmbeddingSearchRequest;
 import dev.langchain4j.store.embedding.EmbeddingStore;
+import dev.langchain4j.store.embedding.filter.MetadataFilterBuilder;
 import lombok.extern.slf4j.Slf4j;
 import org.mate.mate10.config.ChatModelFactory;
 import org.mate.mate10.config.RagProperties;
 import org.mate.mate10.dto.rag.RetrievalHit;
+import org.mate.mate10.dto.rag.SourceStat;
 import org.mate.mate10.service.RagService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -62,7 +64,8 @@ public class RagServiceImpl implements RagService {
         //loadDocument 只带 file_name / absolute_directory_path, 键名不统一
         //这里统一成 source: 检索/展示只认一个键, 免得后面到处判断"到底读哪个"
         Metadata metadata = document.metadata().copy()
-                .put(SOURCE_KEY, filePath.getFileName().toString());
+                .put(SOURCE_KEY, filePath.getFileName().toString())
+                .put(ORIGIN_KEY, ORIGIN_UPLOAD);
         storeDocument(Document.from(document.text(), metadata));
     }
 
@@ -80,9 +83,19 @@ public class RagServiceImpl implements RagService {
 
     @Override
     public void addText(String text, String source) {
+        //两个参数的入口只代表"有来源"，出身默认按上传处理 ——
+        //内置装载是唯一的特例，走三参数显式声明
+        addText(text, source, ORIGIN_UPLOAD);
+    }
+
+    @Override
+    public void addText(String text, String source, String origin) {
         Metadata metadata = new Metadata();
         if (source != null && !source.isBlank()) {
             metadata.put(SOURCE_KEY, source.trim());
+        }
+        if (origin != null && !origin.isBlank()) {
+            metadata.put(ORIGIN_KEY, origin);
         }
         metadata.put(INGESTED_AT_KEY, LocalDateTime.now().format(TS_FORMAT));
         storeDocument(Document.from(text, metadata));
@@ -98,8 +111,9 @@ public class RagServiceImpl implements RagService {
         List<Embedding> embeddings = embeddingModel.embedAll(segments).content();
         embeddingStore.addAll(embeddings, segments);
         luceneIndexer.addAll(segments);
-        log.info("[RAG] 入库 source={} 切块={} 原文={} 字",
-                sourceOf(document.metadata()), segments.size(), document.text().length());
+        log.info("[RAG] 入库 source={} origin={} 切块={} 原文={} 字",
+                sourceOf(document.metadata()), originOf(document.metadata()),
+                segments.size(), document.text().length());
     }
     //按 markdown 二级标题切分,保证一个chunk只讲一个主题   长字段按照字符兜底切分
     private List<TextSegment> splitByHeading(Document document) {
@@ -143,6 +157,15 @@ public class RagServiceImpl implements RagService {
         String source = metadata.getString(SOURCE_KEY);
         return (source == null || source.isBlank()) ? "未标注" : source;
     }
+
+    //老数据没有这个键是正常现象：标成"未标注"而不是 "null"，日志里一眼能看出是切换前的存量
+    private String originOf(Metadata metadata) {
+        if (metadata == null) {
+            return "未标注";
+        }
+        String origin = metadata.getString(ORIGIN_KEY);
+        return (origin == null || origin.isBlank()) ? "未标注" : origin;
+    }
     @Override
     public String ask(String question) {
         String context = retrieve(question);
@@ -172,13 +195,27 @@ public class RagServiceImpl implements RagService {
 
     @Override
     public String retrieve(String question) {
-        List<RetrievalHit> hits = retrieveHits(question);
-        if (hits.isEmpty()) {
+        return format(retrieveHits(question));
+    }
+
+    @Override
+    public String format(List<RetrievalHit> hits) {
+        if (hits == null || hits.isEmpty()) {
             return null;
         }
-        return hits.stream()
-                .map(this::formatHit)
-                .collect(Collectors.joining("\n\n"));
+        StringBuilder sb = new StringBuilder();
+        List<SourceStat> stats = SourceStat.of(hits);
+        if (!stats.isEmpty()) {
+            // 汇总行放最前面：Agent 页拿到的工具结果会被截断到 800 字符，
+            // 只有开头这行能保证"依据几份、各几段"完整可见（后面的【依据：】可能被截掉）
+            sb.append("【依据】")
+                    .append(stats.stream()
+                            .map(s -> s.source() + "(" + s.chunks() + "段)")
+                            .collect(Collectors.joining("、")))
+                    .append("\n\n");
+        }
+        sb.append(hits.stream().map(this::formatHit).collect(Collectors.joining("\n\n")));
+        return sb.toString();
     }
 
     //把来源显式写进资料正文：模型看到的每一段都自带出处，回答时才可能引用它
@@ -216,5 +253,14 @@ public class RagServiceImpl implements RagService {
     public void clearKnowledgeBase() {
         embeddingStore.removeAll();
         luceneIndexer.clear();
+    }
+
+    @Override
+    public void clearBuiltinKnowledge() {
+        //按 metadata 过滤删除,而不是全清 —— 这就是"重新装载内置不误伤上传"的全部实现
+        embeddingStore.removeAll(MetadataFilterBuilder.metadataKey(ORIGIN_KEY)
+                .isEqualTo(ORIGIN_BUILTIN));
+        luceneIndexer.deleteByOrigin(ORIGIN_BUILTIN);
+        log.info("[RAG] 已清除内置知识(origin={}), 上传的知识保留", ORIGIN_BUILTIN);
     }
 }

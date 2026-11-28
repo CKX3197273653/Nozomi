@@ -15,7 +15,7 @@ const userStore = useUserStore()
 const messageList = ref([
   {
     role: 'assistant',
-    content: '你好!我是质检知识问答助手。你可以问我关于质检、缺陷、报告等相关问题。\n\n 提示:使用"质检问答"模式前,请先点击左侧"初始化质检知识库"。'
+    content: '你好!我是质检知识问答助手。你可以问我关于质检、缺陷、报告等相关问题。\n\n 提示:使用"质检问答"模式前,请先点击左侧"重新装载内置知识"。'
   }
 ])
 const chatId = ref(null)
@@ -79,7 +79,8 @@ const handleSend = async () => {
   messageList.value.push({
     role: 'assistant',
     content: '',
-    loading: true
+    loading: true,
+    sources: []
   })
   await scrollToBottom()
   // 调用接口
@@ -97,6 +98,10 @@ const handleSend = async () => {
       //每收到一段就追加到消息里
           messageList.value[aiMessageIndex].content += chunk
           scrollToBottom()
+        },
+        (sources) => {
+          //后端推来的依据与该次注入模型的资料是同一批,直接展示,不在前端二次检索
+          messageList.value[aiMessageIndex].sources = Array.isArray(sources) ? sources : []
         }
     )
 
@@ -117,25 +122,26 @@ const handleKeydown = (e) => {
     handleSend()
   }
 }
-// 初始化质检知识库
+// 重新装载内置知识（只替换内置文档，上传的保留）
 const handleInitKnowledge = async () => {
   initLoading.value = true
   try {
-    await initQcKnowledge()
-    ElMessage.success('质检知识库初始化成功')
+    const res = await initQcKnowledge()
+    const n = res && res.data != null ? res.data : 0
+    ElMessage.success(`已装载 ${n} 篇内置文档，你上传的文档未受影响`)
   } catch (error) {
-    console.error('初始化知识库失败:', error)
+    console.error('装载内置知识失败:', error)
   } finally {
     initLoading.value = false
   }
 }
-//清空知识库
+//清空全部知识（内置 + 上传，不可恢复）
 const handleClearKnowledge = () => {
   ElMessageBox.confirm(
-      '确定要清空知识库吗?清空后需要重新初始化或上传文件。',
-      '清空确认',
+      '确定要清空全部知识吗？内置文档和你上传的文件都会被删除，且不可恢复。',
+      '清空全部确认',
       {
-        confirmButtonText: '确定清空',
+        confirmButtonText: '确定全部清空',
         cancelButtonText: '取消',
         type: 'warning'
       }
@@ -143,7 +149,7 @@ const handleClearKnowledge = () => {
     clearLoading.value = true
     try {
       await clearKnowledge()
-      ElMessage.success('知识库已清空')
+      ElMessage.success('已清空全部知识库')
     } catch (error) {
       console.error('清空知识库失败:', error)
     } finally {
@@ -203,7 +209,7 @@ onMounted(() => {
               style="width: 100%"
           >
             <el-icon><MagicStick /></el-icon>
-            初始化质检知识库
+            重新装载内置知识
           </el-button>
 
           <el-button
@@ -213,8 +219,11 @@ onMounted(() => {
               style="width: 100%"
           >
             <el-icon><Delete /></el-icon>
-            清空知识库
+            清空全部知识
           </el-button>
+          <div class="kb-hint">
+            「装载」只替换内置文档，上传的会保留；「清空」两者都删，不可恢复。
+          </div>
         </div>
 
         <!-- 模式切换 -->
@@ -226,7 +235,7 @@ onMounted(() => {
           </el-radio-group>
           <div class="mode-tip">
             <span v-if="mode === 'qc'">
-              💡 检索的是你上传的<b>质量标准、判定规范</b>（需先初始化知识库）
+              💡 检索的是你上传的<b>质量标准、判定规范</b>（点上方「重新装载内置知识」后可查内置文档）
             </span>
             <span v-else>
               💡 使用通用 AI,知识库不参与回答
@@ -242,7 +251,7 @@ onMounted(() => {
         <div class="usage-tip">
           <div class="tip-title">使用说明</div>
           <ul class="tip-list">
-            <li>质检问答:查标准与规范(先初始化知识库)</li>
+            <li>质检问答:查标准与规范(先「重新装载内置知识」)</li>
             <li>数据类问题:合格率 / 趋势 / 产线对比 → 用「质检 Agent」</li>
             <li>通用问答:可直接提问</li>
             <li>Enter 发送,Shift+Enter 换行</li>
@@ -287,6 +296,13 @@ onMounted(() => {
                 <pre v-else-if="msg.content">{{ msg.content }}</pre>
                 <div v-if="msg.loading && !msg.content" class="loading-dots">
                   <span></span><span></span><span></span>AI 正在思考...</div>
+              </div>
+              <!-- 依据:本次回答实际检索到的文件,和注入给模型的是同一批 -->
+              <div v-if="msg.role === 'assistant' && msg.sources && msg.sources.length" class="message-sources">
+                <span class="sources-label">依据</span>
+                <span v-for="s in msg.sources" :key="s.source" class="source-tag">
+                  {{ s.source }}<em class="source-chunks">命中 {{ s.chunks }} 段</em>
+                </span>
               </div>
             </div>
           </div>
@@ -371,6 +387,13 @@ onMounted(() => {
   flex-direction: column;
   gap: 12px;
   margin-bottom: 24px;
+}
+
+/* 两个按钮语义差别很大，必须写在按钮旁边，而不是藏进确认框 */
+.kb-hint {
+  font-size: 11px;
+  line-height: 1.6;
+  color: #6f7590;
 }
 
 /* 模式切换 */
@@ -551,6 +574,36 @@ onMounted(() => {
 .message-ai .message-text:has(.md-chart),
 .message-ai .message-text:has(table) {
   width: 100%;
+}
+
+/* 依据标签：仅在 AI 气泡下、且确实检索到文件时出现（general 模式为空，不留空壳） */
+.message-sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.sources-label {
+  font-size: 11px;
+  color: #7a7f9a;
+  letter-spacing: 1px;
+}
+.source-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(74, 158, 255, 0.28);
+  background: rgba(74, 158, 255, 0.08);
+  font-size: 11px;
+  color: #9dc4f5;
+  font-family: Consolas, Monaco, monospace;
+}
+.source-chunks {
+  font-style: normal;
+  color: #6f86a8;
 }
 
 /* 加载动画 */

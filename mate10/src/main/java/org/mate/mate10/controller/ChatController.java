@@ -3,6 +3,7 @@ package org.mate.mate10.controller;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.mate.mate10.common.CurrentUserProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -11,6 +12,7 @@ import org.mate.mate10.common.Result;
 import org.mate.mate10.config.ChatContextBuilder;
 import org.mate.mate10.config.ChatModelFactory;
 import org.mate.mate10.dto.ChatRequest;
+import org.mate.mate10.dto.rag.SourceStat;
 import org.mate.mate10.entity.Chat;
 import org.mate.mate10.service.ChatRecordService;
 import org.mate.mate10.service.ChatService;
@@ -29,6 +31,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Slf4j
 @RestController
 public class ChatController {
+
+    //SSE 事件用 Jackson 2 显式序列化:不依赖各版本 MVC 消息转换器用的是 Jackson 2 还是 3
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     @Autowired
     private ChatModelFactory chatModelFactory;
@@ -141,7 +146,11 @@ public class ChatController {
                     if (chatId != null) {
                         mongoChatMessageService.saveUserMessage(chatId, userId, message);
                     }
-                    List<ChatMessage> messages = chatContextBuilder.build(chatId, message, mode);
+                    ChatContextBuilder.BuiltContext ctx =
+                            chatContextBuilder.buildWithSources(chatId, message, mode);
+                    List<ChatMessage> messages = ctx.messages();
+                    //依据要在开始吐字前推:前端可以先渲染标签,不用等整段回答完
+                    sendSources(emitter, ctx.sources());
                     chatModelFactory.getStreamingChatModel().chat(messages,
                             new StreamingChatResponseHandler() {
 
@@ -225,6 +234,22 @@ public class ChatController {
         try {
             emitter.complete();
         } catch (Exception ignored) {
+        }
+    }
+
+    /**
+     * 推送「本次回答依据了哪些文件、各命中几段」。
+     *
+     * <p>和 done/error 不同,这个事件失败不影响回答本身 —— 标签是锦上添花,
+     * 所以只 WARN 不抛。空依据也要推([]),让前端知道"这次确实没检索到",而不是"还没到"。</p>
+     */
+    private void sendSources(SseEmitter emitter, List<SourceStat> sources) {
+        try {
+            emitter.send(SseEmitter.event()
+                    .name("sources")
+                    .data(JSON.writeValueAsString(sources == null ? List.of() : sources)));
+        } catch (Exception e) {
+            log.warn("推送依据失败(前端可能已断开): {}", e.getMessage());
         }
     }
 

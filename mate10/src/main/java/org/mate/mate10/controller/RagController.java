@@ -84,7 +84,7 @@ public class RagController {
         }
         //把原始文件名带进元数据：不传的话 Q1 之后检索仍然标不出来源（这是"依据哪份文件"的唯一来源）
         String source = (original == null || original.isBlank()) ? "上传文件" : original;
-        ragService.addText(text, source);
+        ragService.addText(text, source, RagService.ORIGIN_UPLOAD);
         log.info("[RAG] 知识文件入库: {} ({}), 正文 {} 字", original, suffix, text.length());
         return Result.success();
     }
@@ -139,7 +139,9 @@ public class RagController {
     @PostMapping("/init-qc-knowledge")
     public Result<Integer> initQcKnowledge() throws IOException {
 
-        ragService.clearKnowledgeBase();
+        //只删内置,不删上传 —— 这是"点一下初始化,上传的全没了"的修复点。
+        //注意:老数据没有 origin 字段,删不到;切换后第一次要手动「清空全部」一次。
+        ragService.clearBuiltinKnowledge();
 
         Resource[] resources = new PathMatchingResourcePatternResolver()
                 .getResources("classpath:knowledge/*.md");
@@ -147,9 +149,10 @@ public class RagController {
         int count = 0;
         for (Resource r : resources) {
             String text = new String(r.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            ragService.addText(text, r.getFilename());
+            ragService.addText(text, r.getFilename(), RagService.ORIGIN_BUILTIN);
             count++;
         }
+        log.info("[RAG] 重新装载内置知识 {} 篇（上传的知识未改动）", count);
         return Result.success(count);   // 返回加载了多少篇
     }
 
