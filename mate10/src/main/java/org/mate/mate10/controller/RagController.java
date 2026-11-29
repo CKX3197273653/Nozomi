@@ -2,6 +2,8 @@ package org.mate.mate10.controller;
 
 import lombok.extern.slf4j.Slf4j;
 import org.mate.mate10.dto.eval.EvalReport;
+import org.mate.mate10.dto.eval.EvalTask;
+import org.mate.mate10.service.EvalTaskService;
 import org.mate.mate10.service.FileParseService;
 import org.mate.mate10.service.RagEvalService;
 import org.springframework.core.io.Resource;
@@ -32,6 +34,8 @@ public class RagController {
     private RagEvalService ragEvalService;
     @Autowired
     private FileParseService fileParseService;
+    @Autowired
+    private EvalTaskService evalTaskService;
 
     @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/add-text")
@@ -164,5 +168,28 @@ public class RagController {
             return Result.error(ResultCode.ERROR, "评测失败: " + e.getMessage());
 
         }
+    }
+
+    //异步提交测评 立即返回taskId, 前端轮询 /eval/task/{taskId} 取进度和结果
+    @PreAuthorize("hasRole('ADMIN')")
+    @PostMapping("/eval/async")
+    public Result<EvalTask> evalAsync() {
+        try {
+            return Result.success(evalTaskService.submit());
+        } catch (IllegalStateException e) {
+            return Result.error(ResultCode.CONFLICT, e.getMessage());
+        } catch (Exception e) {
+            return Result.error(ResultCode.ERROR, "提交评测任务失败: " + e.getMessage());
+        }
+    }
+
+    @PreAuthorize("hasRole('ADMIN')")
+    @GetMapping("/eval/task/{taskId}")
+    public Result<EvalTask> evalTask(@PathVariable String taskId) {
+        EvalTask t = evalTaskService.get(taskId);
+        if (t == null) {
+            return Result.error(ResultCode.NOT_FOUND, "任务不存在或已过期: " + taskId);
+        }
+        return Result.success(t);
     }
 }

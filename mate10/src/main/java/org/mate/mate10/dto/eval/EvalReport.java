@@ -12,4 +12,5 @@ public class EvalReport {
     private double hitRate;
     private List<MissItem> misses;
     private Map<String, String> byCategory;
+    private List<CaseTiming> timings;
 }

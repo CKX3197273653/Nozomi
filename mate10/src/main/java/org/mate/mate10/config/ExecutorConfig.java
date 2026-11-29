@@ -53,6 +53,16 @@ public class ExecutorConfig {
                 60,
                 "Agent");
     }
+    @Bean("evalExecutor")
+    public ThreadPoolTaskExecutor evalExecutor() {
+        return buildExecutor(
+                "eval-",
+                1,
+                1,
+                1,
+                30,
+                "评测");
+    }
 
     private ThreadPoolTaskExecutor buildExecutor(String namePrefix,
                                                  int core,
