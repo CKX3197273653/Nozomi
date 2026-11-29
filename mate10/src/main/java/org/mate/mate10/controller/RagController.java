@@ -160,13 +160,16 @@ public class RagController {
         return Result.success(count);   // 返回加载了多少篇
     }
 
+    // 与 /eval/async 共用同一把锁：任一在跑，另一入口立刻 409，不排队
     @GetMapping("/eval")
+    @PreAuthorize("hasRole('ADMIN')")
     public Result<EvalReport> eval() {
-        try{
-            return Result.success(ragEvalService.run());
-        }catch(Exception e){
+        try {
+            return Result.success(evalTaskService.runSync());
+        } catch (IllegalStateException e) {
+            return Result.error(ResultCode.CONFLICT, e.getMessage());
+        } catch (Exception e) {
             return Result.error(ResultCode.ERROR, "评测失败: " + e.getMessage());
-
         }
     }
 
@@ -192,4 +195,6 @@ public class RagController {
         }
         return Result.success(t);
     }
+
+
 }

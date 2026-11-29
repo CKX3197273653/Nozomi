@@ -106,4 +106,23 @@ public class EvalTaskServiceImpl implements EvalTaskService {
             return t.getFinishedAt() > 0 && now - t.getFinishedAt() > KEEP_MS;
         });
     }
+    @Override
+    public EvalReport runSync() throws IOException {
+        // 与 submit() 共享 running —— 同步/异步是同一件物理事情，
+        // 只保护一个入口等于没保护（之前 exec-4 + exec-6 并发就是这么漏的）
+        if (!running.compareAndSet(false, true)) {
+            throw new IllegalStateException("已有评测任务在执行，请等待其完成后再提交");
+        }
+        long t0 = System.currentTimeMillis();
+        try {
+            EvalReport report = ragEvalService.run(null);
+            log.info("[Eval] 同步评测完成 {}/{} 耗时 {} ms",
+                    report.getHits(), report.getTotal(), System.currentTimeMillis() - t0);
+            return report;
+        } finally {
+            // 异常也必须放开：跑 3 分钟的接口一旦漏放，此后所有入口永久 409
+            running.set(false);
+        }
+    }
+
 }
