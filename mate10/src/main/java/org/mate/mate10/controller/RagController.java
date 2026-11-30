@@ -5,8 +5,8 @@ import org.mate.mate10.dto.eval.EvalReport;
 import org.mate.mate10.dto.eval.EvalTask;
 import org.mate.mate10.service.EvalTaskService;
 import org.mate.mate10.service.FileParseService;
-import org.mate.mate10.service.RagEvalService;
 import org.springframework.core.io.Resource;
+import org.mate.mate10.common.BizException;
 import org.mate.mate10.common.Result;
 import org.mate.mate10.common.ResultCode;
 import org.mate.mate10.service.RagService;
@@ -31,8 +31,6 @@ public class RagController {
     @Autowired
     private RagService ragService;
     @Autowired
-    private RagEvalService ragEvalService;
-    @Autowired
     private FileParseService fileParseService;
     @Autowired
     private EvalTaskService evalTaskService;
@@ -48,7 +46,7 @@ public class RagController {
     @PostMapping("/upload")
     public Result<Void> uploadFile(@RequestParam("file") MultipartFile file) throws IOException {
         if (file == null || file.isEmpty()) {
-            return Result.error(ResultCode.BAD_REQUEST, "文件不能为空");
+            throw new BizException(ResultCode.BAD_REQUEST, "文件不能为空");
         }
         String original = file.getOriginalFilename();
         String suffix = (original != null && original.contains("."))
@@ -67,7 +65,7 @@ public class RagController {
                 default -> null;
             };
             if (fileType == null) {
-                return Result.error(ResultCode.BAD_REQUEST,
+                throw new BizException(ResultCode.BAD_REQUEST,
                         "不支持的文件类型，仅支持 txt/md/pdf/doc/docx/xls/xlsx/图片");
             }
             //临时文件必须保留原后缀: FileParseService 内部靠 .docx 判断走 XWPF 还是 HWPF, 统一改成 .txt 会走错分支
@@ -83,7 +81,7 @@ public class RagController {
         }
 
         if (text == null || text.isBlank()) {
-            return Result.error(ResultCode.BAD_REQUEST,
+            throw new BizException(ResultCode.BAD_REQUEST,
                     "未能从文件中提取到文字（扫描件请确认 Tesseract 已配置，或文件本身为空）");
         }
         //把原始文件名带进元数据：不传的话 Q1 之后检索仍然标不出来源（这是"依据哪份文件"的唯一来源）
@@ -167,9 +165,9 @@ public class RagController {
         try {
             return Result.success(evalTaskService.runSync());
         } catch (IllegalStateException e) {
-            return Result.error(ResultCode.CONFLICT, e.getMessage());
+            throw new BizException(ResultCode.CONFLICT, e.getMessage());
         } catch (Exception e) {
-            return Result.error(ResultCode.ERROR, "评测失败: " + e.getMessage());
+            throw new BizException(ResultCode.ERROR, "评测失败", e);
         }
     }
 
@@ -180,9 +178,9 @@ public class RagController {
         try {
             return Result.success(evalTaskService.submit());
         } catch (IllegalStateException e) {
-            return Result.error(ResultCode.CONFLICT, e.getMessage());
+            throw new BizException(ResultCode.CONFLICT, e.getMessage());
         } catch (Exception e) {
-            return Result.error(ResultCode.ERROR, "提交评测任务失败: " + e.getMessage());
+            throw new BizException(ResultCode.ERROR, "提交评测任务失败", e);
         }
     }
 
@@ -191,7 +189,7 @@ public class RagController {
     public Result<EvalTask> evalTask(@PathVariable String taskId) {
         EvalTask t = evalTaskService.get(taskId);
         if (t == null) {
-            return Result.error(ResultCode.NOT_FOUND, "任务不存在或已过期: " + taskId);
+            throw new BizException(ResultCode.NOT_FOUND, "任务不存在或已过期: " + taskId);
         }
         return Result.success(t);
     }
