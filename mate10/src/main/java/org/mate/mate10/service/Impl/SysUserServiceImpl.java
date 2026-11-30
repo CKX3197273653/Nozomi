@@ -3,7 +3,9 @@ package org.mate.mate10.service.Impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import lombok.extern.slf4j.Slf4j;
+import org.mate.mate10.common.BizException;
 import org.mate.mate10.common.PasswordPolicy;
+import org.mate.mate10.common.ResultCode;
 import org.mate.mate10.entity.SysUser;
 import org.mate.mate10.mapper.SysUserMapper;
 import org.mate.mate10.service.SysUserService;
@@ -47,6 +49,24 @@ SysUserServiceImpl(SysUserMapper sysUserMapper,PasswordEncoder passwordEncoder, 
         }
         return user;
     }
+    // 按用户名查：uk_username 唯一，结果只可能是 0 或 1 条
+    @Override
+    public SysUser getByUsername(String username) {
+        if (!StringUtils.hasText(username)) {
+            return null;
+        }
+        return lambdaQuery().eq(SysUser::getUsername, username.trim()).one();
+    }
+
+    // 按工号查：uk_user_emp_no 唯一；未走名册注册的账号该列为 NULL
+    @Override
+    public SysUser getByEmpNo(String empNo) {
+        if (!StringUtils.hasText(empNo)) {
+            return null;
+        }
+        return lambdaQuery().eq(SysUser::getEmpNo, empNo.trim()).one();
+    }
+
     private boolean isUsernameDuplicate(String username, Long excludeUserId) {
         // 判空
         if (username == null || username.trim().isEmpty()) {
@@ -218,18 +238,39 @@ SysUserServiceImpl(SysUserMapper sysUserMapper,PasswordEncoder passwordEncoder, 
 
     // 改密码
     @Override
-    public boolean updatePassword(Long userId, String oldPassword, String newPassword) {
-        if (userId == null || !StringUtils.hasText(oldPassword) || !StringUtils.hasText(newPassword)) {
-            return false;
+    public void updatePassword(Long userId, String oldPassword, String newPassword) {
+        if (userId == null) {
+            throw new BizException(ResultCode.UNAUTHORIZED, "未登录");
+        }
+        if (!StringUtils.hasText(oldPassword)) {
+            throw new BizException(ResultCode.BAD_REQUEST, "旧密码不能为空");
+        }
+        if (!StringUtils.hasText(newPassword)) {
+            throw new BizException(ResultCode.BAD_REQUEST, "新密码不能为空");
+        }
+        SysUser exist = getById(userId);
+        if (exist == null) {
+            // token 有效时几乎不可达（JwtAuthenticationFilter 已校验用户存在），留作兜底
+            throw new BizException(ResultCode.NOT_FOUND, "用户不存在");
+        }
+        // 旧密码不匹配必须用 400，不能用 401：
+        // 前端 request.js 的 401 分支会清 token 并踢回登录页，输错一次旧密码不该被踹下线
+        if (!passwordEncoder.matches(oldPassword, exist.getPassword())) {
+            throw new BizException(ResultCode.BAD_REQUEST, "旧密码不正确");
+        }
+        // 不改就会"提示成功但密码没变"，用户以为自己换了密码
+        if (passwordEncoder.matches(newPassword, exist.getPassword())) {
+            throw new BizException(ResultCode.BAD_REQUEST, "新密码不能与旧密码相同");
         }
         SysUser patch = new SysUser();
         patch.setId(userId);
         patch.setPassword(passwordEncoder.encode(newPassword));
-        boolean ok = updateById(patch);
-        if (ok) {
-            bumpTokenVersion(userId);
+        // updateById 返回 boolean（不是 Mapper 层的 int 行数）；false 说明目标在这两步之间被删了，
+        // 不能静默 bump 版本并提示"已修改"
+        if (!updateById(patch)) {
+            throw new BizException(ResultCode.NOT_FOUND, "密码更新失败：用户不存在或已被删除");
         }
-       return ok;
+        bumpTokenVersion(userId);
     }
     //删
     @Override
@@ -269,11 +310,8 @@ SysUserServiceImpl(SysUserMapper sysUserMapper,PasswordEncoder passwordEncoder, 
        return ok;
     }
 
-    // 删
-    @Override
-    public boolean deleteUser(Long userId) {
-        return disableUser(userId);
-    }
+    // 原 deleteUser(Long) 已删除：实现就是 disableUser，是"软禁用"而非物理删除，
+    // 名字骗人且没有调用方（前端 0 引用）。停用请走 disableUser。
 
     @Override
     public boolean resetPassword(Long userId, String newPassword) {

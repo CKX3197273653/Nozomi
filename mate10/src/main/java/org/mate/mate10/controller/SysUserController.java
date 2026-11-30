@@ -1,6 +1,7 @@
 package org.mate.mate10.controller;
 
 import lombok.extern.slf4j.Slf4j;
+import org.mate.mate10.common.BizException;
 import org.mate.mate10.common.CurrentUserProvider;
 import org.mate.mate10.common.PasswordPolicy;
 import org.mate.mate10.common.Result;
@@ -10,6 +11,7 @@ import org.mate.mate10.service.SysUserService;
 import org.mate.mate10.util.JwtUtil;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 import org.mate.mate10.dto.RegisterRequest;
@@ -39,11 +41,11 @@ public class SysUserController {
             @RequestParam String password
     ) {
         if (!StringUtils.hasText(username) || !StringUtils.hasText(password)) {
-            return Result.error(ResultCode.BAD_REQUEST, "用户名/邮箱和密码不能空");
+            throw new BizException(ResultCode.BAD_REQUEST, "用户名/邮箱和密码不能空");
         }
         SysUser user = sysUserService.login(username, password);
         if (user == null) {
-            return Result.error(ResultCode.UNAUTHORIZED, "用户名/邮箱,密码错误或用户被禁用");
+            throw new BizException(ResultCode.UNAUTHORIZED, "用户名/邮箱,密码错误或用户被禁用");
         }
 
         Map<String, Object> claims = new HashMap<>();
@@ -81,7 +83,7 @@ public class SysUserController {
         if (success) {
             return Result.success();
         } else {
-            return Result.error(ResultCode.BAD_REQUEST, "新增失败,用户名不能空,不能重复");
+            throw new BizException(ResultCode.BAD_REQUEST, "新增失败,用户名不能空,不能重复");
         }
     }
 
@@ -92,7 +94,7 @@ public class SysUserController {
         if (success) {
             return Result.success();
         } else {
-            return Result.error(ResultCode.BAD_REQUEST, "更新失败:用户名重复或者是空的");
+            throw new BizException(ResultCode.BAD_REQUEST, "更新失败:用户名重复或者是空的");
         }
     }
 
@@ -104,150 +106,182 @@ public class SysUserController {
     }
 
     @PutMapping("/update-username")
-    public Result<?> updateUsername(
-            @RequestParam Long userId,
-            @RequestParam String username
-    ) {
+    public Result<?> updateUsername(@RequestParam String username) {
         Long me = currentUser.userIdOrNull();
         if (me == null) {
-            return Result.error(401, "请登录");
-        }
-        if (!currentUser.isAdmin() && !me.equals(userId)) {
-            return Result.error(403, "只可以修改自己的用户名");
+            throw new BizException(ResultCode.UNAUTHORIZED, "请登录");
         }
         if (!StringUtils.hasText(username)) {
-            return Result.error(ResultCode.BAD_REQUEST, "用户名不能为空");
+            throw new BizException(ResultCode.BAD_REQUEST, "用户名不能为空");
         }
 
-        boolean success = sysUserService.updateUsername(userId, username);
-        return success ? Result.success() : Result.error(ResultCode.CONFLICT, "用户名已经存在或修改失败");
+        boolean success = sysUserService.updateUsername(me, username);
+        if (!success) {
+            throw new BizException(ResultCode.CONFLICT, "用户名已经存在或修改失败");
+        }
+        return Result.success();
     }
 
 
     @PutMapping("/updatePassword")
     public Result<?> updatePassword(
-            @RequestParam Long userId,
             @RequestParam String oldPassword,
             @RequestParam String newPassword
     ) {
         Long me = currentUser.userIdOrNull();
         if (me == null) {
-            return Result.error(401,"未登录");
+            throw new BizException(ResultCode.UNAUTHORIZED, "未登录");
         }
-        if (!me.equals(userId)) {
-            return Result.error(403,"只能修改自己的密码");
-        }
+        // 新密码策略是纯计算，先判；失败原因（旧密码错/用户不存在）由 service 按性质抛对应 code
         String pwdErr = PasswordPolicy.validate(newPassword);
         if (pwdErr != null) {
-            return Result.error(ResultCode.BAD_REQUEST, pwdErr);
+            throw new BizException(ResultCode.BAD_REQUEST, pwdErr);
         }
-        boolean success = sysUserService.updatePassword(userId, oldPassword, newPassword);
-        if (success) {
-            return Result.success();
-        } else {
-            return Result.error(ResultCode.BAD_REQUEST, "修改失败:用户不存在,旧密码错了,新旧密码不能是空的");
-        }
-
+        sysUserService.updatePassword(me, oldPassword, newPassword);
+        // 改成功后 token 立即失效，下一个请求会被 401 踢回登录页 —— 这是正确行为
+        return Result.success("密码已修改，请用新密码重新登录");
     }
 
+    /**
+     * 禁用账号。
+     *
+     * <p>定位用 username 或 empNo，不用数据库主键：sys_user.id 是 19 位雪花
+     * （如 2099515904314863618），超过 JS 安全整数 2^53，经前端 JSON.parse 会被静默取整
+     * —— 参数"看着对、其实打错人"。而且管理员本来也不该知道库里的 ID。
+     */
     @PreAuthorize("hasRole('ADMIN')")
-    @PutMapping("/disable/{userId}")
-    public Result<?> disableUser(@PathVariable Long userId) {
+    @PutMapping("/disable")
+    public Result<?> disableUser(
+            @RequestParam(required = false) String username,
+            @RequestParam(required = false) String empNo) {
+        SysUser target = resolveUser(username, empNo);
+
         Long me = currentUser.userIdOrNull();
-        if (me != null && me.equals(userId)) {
-            return Result.error(ResultCode.FORBIDDEN, "不能禁用自己");
+        if (me != null && me.equals(target.getId())) {
+            throw new AccessDeniedException("不能禁用自己");
         }
-        boolean success = sysUserService.disableUser(userId);
+        boolean success = sysUserService.disableUser(target.getId());
         if (success) {
-            log.info("[Admin] {} 禁用了 userId={}", me, userId);
+            log.info("[Admin] {} 禁用了 {}(empNo={}, id={})",
+                    me, target.getUsername(), target.getEmpNo(), target.getId());
             return Result.success("已禁用（30 秒内生效，可用启用接口恢复）");
         }
-        return Result.error(ResultCode.CONFLICT, "禁用失败：用户不存在，或已是禁用状态");
+        // 定位已在 resolveUser 里做过，能走到这里只剩"已经处于禁用状态"
+        throw new BizException(ResultCode.CONFLICT, "禁用失败：该账号已是禁用状态");
     }
 
     @PreAuthorize("hasRole('ADMIN')")
-    @PutMapping("/enable/{userId}")
-    public Result<?> enableUser(@PathVariable Long userId) {
-        boolean success = sysUserService.enableUser(userId);
+    @PutMapping("/enable")
+    public Result<?> enableUser(
+            @RequestParam(required = false) String username,
+            @RequestParam(required = false) String empNo) {
+        SysUser target = resolveUser(username, empNo);
+        boolean success = sysUserService.enableUser(target.getId());
         if (!success) {
-            return Result.error(ResultCode.CONFLICT, "启用失败:用户不存在或已是正常状态");
+            // 定位已在 resolveUser 做过，走到这里只剩"本来就是正常状态"
+            throw new BizException(ResultCode.CONFLICT, "启用失败：该账号已是正常状态");
         }
-        log.info("[Admin] {} 启用了 userId={}", currentUser.userIdOrNull(), userId);
+        log.info("[Admin] {} 启用了 {}(empNo={}, id={})",
+                currentUser.userIdOrNull(), target.getUsername(), target.getEmpNo(), target.getId());
         return Result.success("已启用（30 秒内生效）");
     }
 
-    @PreAuthorize("hasRole('ADMIN')")
-    @DeleteMapping("/delete/{userId}")
-    public Result<?> deleteUser(@PathVariable Long userId) {
-        Long me = currentUser.userIdOrNull();
-        if (me != null && me.equals(userId)) {
-            return Result.error(ResultCode.FORBIDDEN, "不能删除自己");
-        }
-        boolean success = sysUserService.deleteUser(userId);
-        if (success) {
-            log.info("[Admin] {} 删除了 userId={}", me, userId);
-            return Result.success();
-        } else {
-            return Result.error(ResultCode.CONFLICT, "删除失败：用户不存在，或已是禁用状态");
-        }
-    }
+    // 原 DELETE /delete 已删除：它的实现就是 disableUser(软禁用)，与 /disable 完全等价，
+    // 却对外宣称"删除"，是接口语义上的假话。停用账号请用 PUT /disable。
 
-
-    @GetMapping("/get/{userId}")
-    public Result<SysUser> getUserById(@PathVariable Long userId) {
-        if (userId == null) {
-            return Result.error(ResultCode.BAD_REQUEST, "用户id不能空");
-        }
+    // 无参 = 查自己；指定 username / empNo = 管理员查他人。
+    // 语义从"本人或管理员"改成两条明路：普通人没有理由查别人，也就没有理由传别人的 id。
+    @GetMapping("/get")
+    public Result<SysUser> getUser(
+            @RequestParam(required = false) String username,
+            @RequestParam(required = false) String empNo) {
         Long me = currentUser.userIdOrNull();
         if (me == null) {
-            return Result.error(401,"未登录");
+            throw new BizException(ResultCode.UNAUTHORIZED, "未登录");
         }
-        if (!me.equals(userId) && !currentUser.isAdmin()) {
-            return Result.error(403,"无权查看其他用户资料");
+        SysUser user;
+        if (!StringUtils.hasText(username) && !StringUtils.hasText(empNo)) {
+            user = sysUserService.getById(me);
+        } else {
+            if (!currentUser.isAdmin()) {
+                throw new AccessDeniedException("无权查看其他用户资料");
+            }
+            user = resolveUser(username, empNo);
         }
-        SysUser user = sysUserService.getById(userId);
         if (user == null) {
-            return Result.error(ResultCode.NOT_FOUND, "用户不存在");
+            throw new BizException(ResultCode.NOT_FOUND, "用户不存在");
         }
+        // 响应体里绝不能出现密码哈希。SysUserServiceImpl 无缓存注解，改内存对象不会污染缓存
+        user.setPassword(null);
         return Result.success(user);
     }
 
 
 
     @PreAuthorize("hasRole('ADMIN')")
-    @PutMapping("/resetPassword/{userId}")
-    public Result<?> resetPassword(@PathVariable Long userId,
-                                   @RequestParam String newPassword) {
+    @PutMapping("/resetPassword")
+    public Result<?> resetPassword(
+            @RequestParam(required = false) String username,
+            @RequestParam(required = false) String empNo,
+            @RequestParam String newPassword) {
+        // 先校验密码策略：纯计算，不碰数据库，失败时没必要先查一次用户
         String pwdErr = PasswordPolicy.validate(newPassword);
         if (pwdErr != null) {
-            return Result.error(ResultCode.BAD_REQUEST, pwdErr);
+            throw new BizException(ResultCode.BAD_REQUEST, pwdErr);
         }
-        boolean success = sysUserService.resetPassword(userId,newPassword);
-        if (!success) {
-            return Result.error(ResultCode.NOT_FOUND, "重置失败");
+        SysUser target = resolveUser(username, empNo);
+        if (!sysUserService.resetPassword(target.getId(), newPassword)) {
+            // 定位已做过，这里的 false 只可能是"查完到更新之间被删了"
+            throw new BizException(ResultCode.NOT_FOUND, "重置失败：该账号不存在或已被删除");
         }
-        log.info("[Admin] {} 重置了 userId={}的密码", currentUser.userIdOrNull(),userId);
+        log.info("[Admin] {} 重置了 {}(id={}) 的密码",
+                currentUser.userIdOrNull(), target.getUsername(), target.getId());
         return Result.success("密码已重置");
     }
 
     @PreAuthorize("hasRole('ADMIN')")
-    @PutMapping("/updateRole/{userId}")
-    public Result<?> updateRole(@PathVariable Long userId,
-                                @RequestParam Integer role) {
+    @PutMapping("/updateRole")
+    public Result<?> updateRole(
+            @RequestParam(required = false) String username,
+            @RequestParam(required = false) String empNo,
+            @RequestParam Integer role) {
+        SysUser target = resolveUser(username, empNo);
+
         Long me = currentUser.userIdOrNull();
-        if (me != null && me.equals(userId)) {
-            return Result.error(ResultCode.FORBIDDEN, "不能修改自己的角色");
+        if (me != null && me.equals(target.getId())) {
+            throw new AccessDeniedException("不能修改自己的角色");
         }
         if (role == null || (role != 1 && role != 2)) {
-            return Result.error(ResultCode.BAD_REQUEST, "角色只能是 1(管理员) 或 2(普通用户)");
+            throw new BizException(ResultCode.BAD_REQUEST, "角色只能是 1(管理员) 或 2(普通用户)");
         }
-        boolean success = sysUserService.updateRole(userId, role);
-        if (!success) {
-            return Result.error(ResultCode.NOT_FOUND, "修改失败:用户不存在");
+        if (!sysUserService.updateRole(target.getId(), role)) {
+            throw new BizException(ResultCode.NOT_FOUND, "修改失败：该账号不存在或已被删除");
         }
-        log.info("[Admin] {} 把 userId={} 的 role 改为 {}", me, userId, role);
+        log.info("[Admin] {} 把 {}(id={}) 的 role 改为 {}",
+                me, target.getUsername(), target.getId(), role);
         return Result.success("角色已更新");
     }
 
+    /**
+     * 把「用户名 / 工号」解析成一个用户。
+     *
+     * <p>两个参数必须且只能给一个：若允许两个都给，"先按哪个查"就变成隐含约定，
+     * 万一某人的用户名恰好等于另一个人的工号，行为不可预测。
+     */
+    private SysUser resolveUser(String username, String empNo) {
+        boolean hasUsername = StringUtils.hasText(username);
+        boolean hasEmpNo = StringUtils.hasText(empNo);
+        if (hasUsername == hasEmpNo) {   // 两个都给、或两个都没给
+            throw new BizException(ResultCode.BAD_REQUEST, "username 与 empNo 必须且只能给一个");
+        }
+        SysUser user = hasUsername
+                ? sysUserService.getByUsername(username.trim())
+                : sysUserService.getByEmpNo(empNo.trim());
+        if (user == null) {
+            throw new BizException(ResultCode.NOT_FOUND,
+                    (hasUsername ? "用户名不存在: " : "工号不存在: ") + (hasUsername ? username : empNo));
+        }
+        return user;
+    }
 
 }

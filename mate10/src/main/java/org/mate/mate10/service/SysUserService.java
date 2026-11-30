@@ -6,15 +6,18 @@ import org.mate.mate10.entity.SysUser;
 public interface SysUserService extends IService<SysUser> {
     SysUser login(String username,String password);
 
+    // 按"人能说出来的标识"查用户：管理接口不该要求调用方知道数据库主键
+    SysUser getByUsername(String username);
+
+    SysUser getByEmpNo(String empNo);
+
     boolean addUser(SysUser sysUser);
 
     boolean updateUser(SysUser sysUser);
 
-    boolean updatePassword(Long userId, String oldPassword, String newPassword);
+    void updatePassword(Long userId, String oldPassword, String newPassword);
 
     boolean disableUser(Long userId);
-
-    boolean deleteUser(Long userId);
 
     boolean enableUser(Long userId);
 
