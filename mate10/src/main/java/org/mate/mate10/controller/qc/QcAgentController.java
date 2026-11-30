@@ -3,6 +3,7 @@ package org.mate.mate10.controller.qc;
 import lombok.extern.slf4j.Slf4j;
 import org.mate.mate10.agent.AgentFactory;
 import org.mate.mate10.agent.qc.QcAnalysisAgent;
+import org.mate.mate10.common.BizException;
 import org.mate.mate10.common.Result;
 import org.mate.mate10.common.ResultCode;
 import org.mate.mate10.config.ChatContextBuilder;
@@ -47,7 +48,7 @@ public class QcAgentController {
     public Result<String> analyze(@RequestBody Map<String, String> body) {
         String question = (body == null) ? "" : body.getOrDefault("question", "");
         if (question.isBlank()) {
-            return Result.error(ResultCode.BAD_REQUEST, "question 不能为空");
+            throw new BizException(ResultCode.BAD_REQUEST, "question 不能为空");
         }
         Long chatId = (body == null) ? null : parseLong(body.get("chatId"));
         Long userId = (body == null) ? null : parseLong(body.get("userId"));
@@ -80,7 +81,7 @@ public class QcAgentController {
             return Result.success(answer);
         } catch (Exception e) {
             log.error("Agent 分析失败", e);
-            return Result.error(ResultCode.ERROR, "Agent 分析失败：" + e.getMessage());
+            throw new BizException(ResultCode.ERROR, "Agent 分析失败", e);
         }
     }
 

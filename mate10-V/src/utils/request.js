@@ -31,14 +31,27 @@ service.interceptors.response.use(
         return res
     },
     error => {
-        // 401 = Token 过期或未授权，跳转登录页
-        if (error.response && error.response.status === 401) {
-            ElMessage.warning('登录已过期，请重新登录')
-            localStorage.removeItem('token')
-            localStorage.removeItem('user')
-            router.push('/login')
+        const status = error.response && error.response.status
+        // 后端错误响应体统一是 {code,msg,data}。非 2xx 时 axios 只会给
+        // error.message（"Request failed with status code 400"），必须自己把 msg 取出来，
+        // 否则全站错误提示会变成英文技术文案。
+        const body = error.response && error.response.data
+        const msg = (body && body.msg) ? body.msg : (error.message || '网络错误')
+
+        // 401 = Token 过期或未授权
+        if (status === 401) {
+            if (router.currentRoute.value.path === '/login') {
+                // 登录页上的 401 是"账号密码错"，不是"会话过期"：
+                // 这里再跳一次 /login 只会触发重复导航告警，凭证也不用清（本来就没有）
+                ElMessage.error(msg)
+            } else {
+                ElMessage.warning(msg || '登录已过期，请重新登录')
+                localStorage.removeItem('token')
+                localStorage.removeItem('user')
+                router.push('/login')
+            }
         } else {
-            ElMessage.error(error.message || '网络错误')
+            ElMessage.error(msg)
         }
         return Promise.reject(error)
     }

@@ -7,8 +7,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.mate.mate10.common.CurrentUserProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.access.AccessDeniedException;
 import lombok.extern.slf4j.Slf4j;
+import org.mate.mate10.common.BizException;
 import org.mate.mate10.common.Result;
+import org.mate.mate10.common.ResultCode;
 import org.mate.mate10.config.ChatContextBuilder;
 import org.mate.mate10.config.ChatModelFactory;
 import org.mate.mate10.dto.ChatRequest;
@@ -60,7 +63,7 @@ public class ChatController {
         //会话归属一律登陆态,忽略body里的userId
         Long userId = currentUser.userIdOrNull();
         if (userId == null) {
-            return Result.error(401, "未登录");
+            throw new BizException(ResultCode.UNAUTHORIZED, "未登录");
         }
         return Result.success(chatService.createChat(userId, chat.getTitle()));
     }
@@ -75,14 +78,14 @@ public class ChatController {
 
         Long userId = currentUser.userIdOrNull();
         if (userId == null) {
-            return Result.error(401, "未登录");
+            throw new BizException(ResultCode.UNAUTHORIZED, "未登录");
         }
         if (chatId != null && !canAccessChat(chatId, userId)) {
-            return Result.error(403, "无权访问会话");
+            throw new AccessDeniedException("无权访问会话");
         }
         // 非流式同样要挡空问题：空串会白调一次模型，并写进 Mongo 会话记录
         if (!org.springframework.util.StringUtils.hasText(message)) {
-            return Result.error(400, "问题不能为空");
+            throw new BizException(ResultCode.BAD_REQUEST, "问题不能为空");
         }
         // 组装上下文
         List<ChatMessage> messages = chatContextBuilder.build(chatId, message, mode);

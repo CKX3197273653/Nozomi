@@ -3,6 +3,7 @@ package org.mate.mate10.controller;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.mate.mate10.common.BizException;
 import org.mate.mate10.common.Result;
 import org.mate.mate10.common.ResultCode;
 import org.mate.mate10.service.JudgeService;
@@ -30,7 +31,7 @@ public class JudgeController {
     @PostMapping("/ping")
     public Result<String> ping(@RequestBody PingReq req) {
         if (req == null || req.getPrompt() == null || req.getPrompt().isBlank()) {
-            return Result.error(ResultCode.BAD_REQUEST, "prompt 不能为空");
+            throw new BizException(ResultCode.BAD_REQUEST, "prompt 不能为空");
         }
         long t0 = System.currentTimeMillis();
         String out = judgeService.judge(req.getPrompt());
