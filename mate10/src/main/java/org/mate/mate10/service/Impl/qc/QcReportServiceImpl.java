@@ -210,6 +210,16 @@ public class QcReportServiceImpl implements QcReportService {
     public Long createReport(QcReport report) {
         //初始状态唯一入口:无视客户端传的status,杜绝"生来COMPLETED"
         report.setStatus(QcReportStatus.PENDING.name());
+        // 以下字段客户端传什么都不算，一律清零交给服务端/数据库：
+        //   id          —— @TableId(AUTO) 只对 null 生效；id 非空会【原样插入】，可指定主键甚至覆盖别人的行
+        //   createTime / updateTime —— DB 上是 DEFAULT CURRENT_TIMESTAMP，传值反而会伪造时间
+        //   totalDefects / deleted  —— 派生列，DB 默认 0；客户端塞个 99 会污染统计
+        // 注：insert-strategy 未配置 = 默认 NOT_NULL，置 null 即"不出现在 INSERT 语句里"
+        report.setId(null);
+        report.setCreateTime(null);
+        report.setUpdateTime(null);
+        report.setTotalDefects(null);
+        report.setDeleted(null);
         try {
             qcReportMapper.insert(report);
         } catch (DuplicateKeyException e) {
@@ -287,7 +297,7 @@ public class QcReportServiceImpl implements QcReportService {
         if (!StringUtils.hasText(fileUrl)) return;
         java.nio.file.Path file = AttachmentResolver.resolve(fileUrl);
         if (file == null) {
-            log.warn("[Purge] 附件无法解析(不存在或不在 uploads/ 下),跳过: {}", fileUrl);
+            log.warn("[Purge] 附件解析不到实体文件(旧格式 /files/x 已按 uploads/qc/x 探测过，仍不存在),跳过清理: {}", fileUrl);
             return;
         }
         try {
@@ -540,23 +550,20 @@ public class QcReportServiceImpl implements QcReportService {
     public Map<String, Object> analyzeAndSaveRootCause(Long reportId, boolean overwrite, Long operatorId) {
         long start = System.currentTimeMillis();
         QcReport report = qcReportMapper.selectById(reportId);
-        Map<String, Object> result = new java.util.HashMap<>();
         if (report == null) {
-            result.put("error", "报告不存在");
-            return result;
+            throw new BizException(ResultCode.NOT_FOUND, "报告不存在: " + reportId);
         }
         String status = report.getStatus();
         if (!"COMPLETED".equals(status) && !"ROOT_CAUSE_COMPLETED".equals(status)) {
-            result.put("error", "报告尚未完成原生分析，不能做根因分析");
-            return result;
+            throw new BizException(ResultCode.CONFLICT,
+                    "报告尚未完成原生分析，不能做根因分析（当前状态: " + status + "）");
         }
         //有存档且不是覆盖重跑 -> 直接读档(顺带补同步状态)
         QcRootCause saved = qcRootCauseMapper.selectByReportId(reportId);
         if (saved != null && !overwrite) {
             boolean synced = "COMPLETED".equals(status);
             if (synced && !rootCausePersistenceService.syncStatus(reportId, "ROOT_CAUSE_COMPLETED")) {
-                result.put("error", "根因状态同步失败");
-                return result;
+                throw new BizException(ResultCode.ERROR, "根因状态同步失败");
             }
             Map<String, Object> response = getSavedRootCause(reportId);
             response.put("synced", synced);
@@ -565,13 +572,11 @@ public class QcReportServiceImpl implements QcReportService {
         //无存档或覆盖重跑 -> 现场分析
         List<QcDefect> defects = qcDefectService.getByReportId(reportId);
         if (defects == null || defects.isEmpty()) {
-            result.put("error", "该报告暂无缺陷数据");
-            return result;
+            throw new BizException(ResultCode.CONFLICT, "该报告暂无缺陷数据，无法做根因分析");
         }
         QcProductionParam param = qcProductionParamService.getByReportId(reportId);
         if (param == null) {
-            result.put("error", "该报告暂无生产参数数据");
-            return result;
+            throw new BizException(ResultCode.CONFLICT, "该报告暂无生产参数数据，无法做根因分析");
         }
         String aiResponse;
         try {
@@ -579,31 +584,27 @@ public class QcReportServiceImpl implements QcReportService {
             ChatResponse response = chatModelFactory.getChatModel().chat(UserMessage.from(prompt));
             aiResponse = response.aiMessage().text();
         } catch (Exception e) {
+            // 对外只给安全文案：e.getMessage() 常带上游/模型/SQL 原文，属于信息泄露
             log.error("[RootCause] AI调用失败 reportId={}", reportId, e);
-            result.put("error", "根因分析失败：" + e.getMessage());
-            return result;
+            throw new BizException(ResultCode.ERROR, "根因分析失败，请稍后重试");
         }
         Map<String, Object> parsed = parseRootCauseResponse(aiResponse);
-        if (parsed.containsKey("error")) {
-            //解析失败必须显式返回,不能把空结论存进档案
-            return parsed;
-        }
         String resultJson;
         try {
             resultJson = objectMapper.writeValueAsString(parsed);
         } catch (Exception e) {
-            result.put("error", "根因结论序列化失败");
-            return result;
+            log.error("[RootCause] 结论序列化失败 reportId={}", reportId, e);
+            throw new BizException(ResultCode.ERROR, "根因结论序列化失败");
         }
         if (!rootCausePersistenceService.save(reportId, report.getReportNo(), resultJson, operatorId)) {
-            result.put("error", "根因结论入档失败");
-            return result;
+            throw new BizException(ResultCode.ERROR, "根因结论入档失败");
         }
         //只有 COMPLETED 才需要同步;覆盖重跑时已是 ROOT_CAUSE_COMPLETED,不动状态
+        //注意：走到这里结论【已经入档成功】，属于部分成功 —— 报错会让客户端误以为没存
         if ("COMPLETED".equals(status)
                 && !rootCausePersistenceService.syncStatus(reportId, "ROOT_CAUSE_COMPLETED")) {
-            result.put("error", "结论已入档,但状态同步失败(下次读取会自动补同步)");
-            return result;
+            log.warn("[RootCause] 结论已入档但状态同步失败 reportId={}", reportId);
+            parsed.put("warning", "结论已入档，但状态同步失败（下次读取会自动补同步）");
         }
         log.info("[RootCause] 分析完成 reportId={} 耗时{}ms", reportId, System.currentTimeMillis() - start);
         parsed.put("saved", true);
@@ -754,9 +755,11 @@ public class QcReportServiceImpl implements QcReportService {
             result.put("rootCauses", rootCauses);
 
         } catch (Exception e) {
-            log.error("根因分析 JSON解析失败" + e.getMessage());
-            result.put("error", "AI 返回解析失败");
-            result.put("rawResponse", aiResponse);
+            // rawResponse 改只进日志：它包含 prompt 带出的缺陷明细与生产参数原文，
+            // 回给客户端等于把内部数据整体外泄
+            log.error("[RootCause] AI 响应解析失败", e);
+            log.debug("[RootCause] 原始响应: {}", aiResponse);
+            throw new BizException(ResultCode.ERROR, "AI 返回内容无法解析，请重试");
         }
 
         return result;

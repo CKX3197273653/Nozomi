@@ -3,6 +3,7 @@ package org.mate.mate10.controller.qc;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.extern.slf4j.Slf4j;
 import org.mate.mate10.common.AttachmentResolver;
+import org.mate.mate10.common.BizException;
 import org.mate.mate10.common.ResultCode;
 import org.mate.mate10.common.qc.QcSeverityChangeType;
 import org.mate.mate10.service.qc.QcSeverityBackfillService;
@@ -55,7 +56,7 @@ public class QcReportController {
     @GetMapping("/{reportNo}/audit")
     public Result<ReportAuditDTO> audit(@PathVariable String reportNo) {
         if (reportNo == null || reportNo.isBlank()) {
-            return Result.error(ResultCode.BAD_REQUEST,"reportNo 不能为空");
+            throw new BizException(ResultCode.BAD_REQUEST,"reportNo 不能为空");
         }
         return Result.success(reportAuditService.audit(reportNo));
     }
@@ -66,10 +67,10 @@ public class QcReportController {
     public Result<Long> createReport(@RequestBody QcReport report) {
         //校验
         if (report.getReportNo() == null || report.getReportNo().isEmpty()) {
-            return Result.error(ResultCode.BAD_REQUEST, "编号不能空");
+            throw new BizException(ResultCode.BAD_REQUEST, "编号不能空");
         }
         if (report.getProductName() == null || report.getProductName().isEmpty()) {
-            return Result.error(ResultCode.BAD_REQUEST, "产品名称不能空");
+            throw new BizException(ResultCode.BAD_REQUEST, "产品名称不能空");
         }
         //初始状态由 Service 强制 PENDING,客户端传什么都不算
         if (report.getInspectTime() == null){
@@ -113,7 +114,7 @@ public class QcReportController {
     public Result<QcReport> archivedDetail(@PathVariable Long id) {
         QcReport report = qcReportService.getArchivedById(id);
         if (report == null) {
-            return Result.error(ResultCode.NOT_FOUND, "归档报告不存在: " + id);
+            throw new BizException(ResultCode.NOT_FOUND, "归档报告不存在: " + id);
         }
         fillFileExists(report);
         return Result.success(report);
@@ -127,7 +128,7 @@ public class QcReportController {
             fillFileExists(report);
             return Result.success(report);
         }
-        return Result.error(ResultCode.NOT_FOUND, "报告不存在");
+        throw new BizException(ResultCode.NOT_FOUND, "报告不存在");
     }
 
     //文件上传
@@ -145,21 +146,21 @@ public class QcReportController {
             //校验
             //空文件
             if (file.isEmpty()){
-                return Result.error(ResultCode.BAD_REQUEST, "文件不能空");
+                throw new BizException(ResultCode.BAD_REQUEST, "文件不能空");
             }
             //大小
             if (file.getSize() > MAX_FILE_SIZE) {
-                return Result.error(ResultCode.BAD_REQUEST,
+                throw new BizException(ResultCode.BAD_REQUEST,
                         "文件超过 " + (MAX_FILE_SIZE / 1024 / 1024) + "MB，请压缩后重试");
             }
             //获取文件名称和判断类型
             String originalFilename = file.getOriginalFilename();
             String fileType = getFileType(originalFilename);
             if (fileType == null) {
-                return Result.error(ResultCode.BAD_REQUEST, "不支持的文件类型，仅支持 PDF、图片、Word、Excel");
+                throw new BizException(ResultCode.BAD_REQUEST, "不支持的文件类型，仅支持 PDF、图片、Word、Excel");
             }
             if (!magicMatches(file, fileType)) {
-                return Result.error(ResultCode.BAD_REQUEST,
+                throw new BizException(ResultCode.BAD_REQUEST,
                         "文件内容与扩展名不符（可能被改过后缀），请上传真实文件");
             }
 
@@ -187,7 +188,7 @@ public class QcReportController {
             qcReportService.sendAnalyzeTask(reportId, report.getFileUrl(), report.getFileType(),prompt);
             return Result.success(reportId);
         } catch (IOException e) {
-            return Result.error(ResultCode.ERROR, "文件上传失败：" + e.getMessage());
+            throw new BizException(ResultCode.ERROR, "文件上传失败", e);
         }
     }
 
@@ -195,18 +196,18 @@ public class QcReportController {
     @PostMapping("/parse-preview")
     public Result<Map<String, Object>> parsePreview(@RequestParam("file") MultipartFile file) {
         if (file == null || file.isEmpty()) {
-            return Result.error(ResultCode.BAD_REQUEST, "文件不能空");
+            throw new BizException(ResultCode.BAD_REQUEST, "文件不能空");
         }
         if (file.getSize() > MAX_FILE_SIZE) {
-            return Result.error(ResultCode.BAD_REQUEST,
+            throw new BizException(ResultCode.BAD_REQUEST,
                     "文件超过 " + (MAX_FILE_SIZE / 1024 / 1024) + "MB，请压缩后重试");
         }
         String fileType = getFileType(file.getOriginalFilename());
         if (fileType == null) {
-            return Result.error(ResultCode.BAD_REQUEST, "不支持的文件类型，仅支持 PDF、图片、Word、Excel");
+            throw new BizException(ResultCode.BAD_REQUEST, "不支持的文件类型，仅支持 PDF、图片、Word、Excel");
         }
         if (!magicMatches(file, fileType)) {
-            return Result.error(ResultCode.BAD_REQUEST,
+            throw new BizException(ResultCode.BAD_REQUEST,
                     "文件内容与扩展名不符（可能被改过后缀），请上传真实文件");
         }
 
@@ -214,7 +215,7 @@ public class QcReportController {
         try {
             fileUrl = saveFile(file);
         } catch (IOException e) {
-            return Result.error(ResultCode.ERROR, "文件读取失败：" + e.getMessage());
+            throw new BizException(ResultCode.ERROR, "文件读取失败", e);
         }
 
         String text;
@@ -257,7 +258,7 @@ public class QcReportController {
     @RequestParam String status) {
         boolean success = qcReportService.updateStatus(id, status);
         if (!success) {
-            return Result.error(ResultCode.NOT_FOUND, "更新状态失败，报告可能不存在");
+            throw new BizException(ResultCode.NOT_FOUND, "更新状态失败，报告可能不存在");
         }
         return Result.success();
     }
@@ -268,7 +269,7 @@ public class QcReportController {
         Long operatorId = currentUser.userIdOrNull();
         boolean success = qcReportService.deleteReport(id,operatorId);
             if (!success) {
-                return Result.error(ResultCode.NOT_FOUND, "删除失败，报告可能不存在");
+                throw new BizException(ResultCode.NOT_FOUND, "删除失败，报告可能不存在");
             }
         return Result.success();
     }
@@ -280,7 +281,7 @@ public class QcReportController {
         Long operatorId = currentUser.userIdOrNull();
         boolean success = qcReportService.unarchiveReport(id,operatorId);
         if (!success){
-            return Result.error(ResultCode.NOT_FOUND,"取消归档失败,报告不存在或未归档");
+            throw new BizException(ResultCode.NOT_FOUND,"取消归档失败,报告不存在或未归档");
         }
         return  Result.success();
     }
@@ -290,7 +291,7 @@ public class QcReportController {
     public Result<Void> purgeReport(@PathVariable Long id) {
         boolean ok = qcReportService.purgeReport(id);
         if (!ok) {
-            return Result.error(ResultCode.NOT_FOUND, "彻底删除失败，报告不存在");
+            throw new BizException(ResultCode.NOT_FOUND, "彻底删除失败，报告不存在");
         }
         return Result.success();
     }
@@ -351,7 +352,7 @@ public class QcReportController {
         if (fileUrl == null || fileUrl.isBlank()) return;
         java.nio.file.Path f = AttachmentResolver.resolve(fileUrl);
         if (f == null) {
-            log.warn("[Upload] 附件无法解析(不存在或不在 uploads/ 下), 跳过清理: {}", fileUrl);
+            log.warn("[Upload] 附件解析不到实体文件(旧格式 /files/x 已按 uploads/qc/x 探测过，仍不存在), 跳过清理: {}", fileUrl);
             return;
         }
         try{
@@ -466,11 +467,9 @@ public class QcReportController {
     public Result<Map<String, Object>> analyzeRootCause(@PathVariable Long id,
                                                         @RequestParam(defaultValue = "false") boolean overwrite) {
         Long operatorId = currentUser.userIdOrNull();
-        Map<String, Object> result = qcReportService.analyzeAndSaveRootCause(id, overwrite, operatorId);
-        if (result.containsKey("error")) {
-            return Result.error(ResultCode.ERROR, String.valueOf(result.get("error")));
-        }
-        return Result.success(result);
+        // 失败原因已由 service 按性质抛对应状态码（404 不存在 / 409 状态不对 / 500 内部错误），
+        // 这里不再 containsKey("error") 一刀切 500
+        return Result.success(qcReportService.analyzeAndSaveRootCause(id, overwrite, operatorId));
     }
 
     //重算单份报告的机器等级 (规则调整后 / 修复脏数据时调用)   用POST 写库并追查审计行,不是幂等查询
@@ -483,7 +482,7 @@ public class QcReportController {
         QcSeverityGradingService.RecalcResult result =
                 severityGradingService.recompute(id, operator, QcSeverityChangeType.RECALC);
         if (result == null) {
-            return Result.error(ResultCode.NOT_FOUND, "报告不存在或已归档: " + id);
+            throw new BizException(ResultCode.NOT_FOUND, "报告不存在或已归档: " + id);
         }
         return Result.success(result);
     }
