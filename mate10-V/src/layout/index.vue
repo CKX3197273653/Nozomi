@@ -4,10 +4,12 @@ import {useRoute,useRouter} from 'vue-router'
 import {ElMessage} from 'element-plus'
 import {useUserStore} from "@/stores/user.js";
 import RainBackground from '@/components/RainBackground.vue'
+import ProfileDialog from '@/components/ProfileDialog.vue'
 
 const route = useRoute()
 const router = useRouter()
 const sidebarOpen = ref(false)
+const profileVisible = ref(false)
 const userStore = useUserStore()
 //从路由配置获取菜单项,普通用户不显示meta.adminOnly页面
 const menuItems = computed(() =>
@@ -58,7 +60,9 @@ function handleLogout() {
       <!-- 用户信息 + 退出登录 -->
       <div class="user-glass">
         <el-icon class="user-icon"><UserFilled /></el-icon>
-        <span class="user-name" :title="displayName">{{ displayName }}</span>
+        <!-- 点击名字查个人信息：昵称允许重名（同名的"张师傅"可以有两位），
+             所以要确认"我是谁、什么权限"只能从这里看 -->
+        <span class="user-name" :title="displayName + '（点击查看个人信息）'" @click="profileVisible = true">{{ displayName }}</span>
         <span class="user-sep"></span>
         <button class="logout-btn" type="button" @click="handleLogout">
           <el-icon><SwitchButton /></el-icon>
@@ -97,6 +101,9 @@ function handleLogout() {
     <router-view/>
 
   </main>
+
+  <!--个人信息弹窗：点顶栏用户名打开-->
+  <ProfileDialog v-model="profileVisible" />
 </div>
 </template>
 
@@ -158,6 +165,11 @@ function handleLogout() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;     /* 昵称太长就省略号，不撑破顶栏 */
+  cursor: pointer;         /* 可点击 → 必须给出手型，否则没人知道能点 */
+  transition: color 0.25s ease;
+}
+.user-name:hover {
+  color: #7dd3fc;
 }
 .user-sep {
   width: 1px;

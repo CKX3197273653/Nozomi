@@ -22,3 +22,12 @@ export function register(userData) {
         data: userData
     })
 }
+
+// 查自己的完整资料（不带参数 = 查自己；管理员带 username/empNo 才能查他人）
+// 返回 {code,msg,data}，调用方取 res.data
+export function getMyProfile() {
+    return request({
+        url: '/blocker/user/get',
+        method: 'GET'
+    })
+}
