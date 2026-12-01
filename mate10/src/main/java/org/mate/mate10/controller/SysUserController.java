@@ -79,23 +79,16 @@ public class SysUserController {
     @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/add")
     public Result<?> add(@RequestBody SysUser sysUser) {
-        boolean success = sysUserService.addUser(sysUser);
-        if (success) {
-            return Result.success();
-        } else {
-            throw new BizException(ResultCode.BAD_REQUEST, "新增失败,用户名不能空,不能重复");
-        }
+        sysUserService.addUser(sysUser);
+        return Result.success();
     }
 
     @PreAuthorize("hasRole('ADMIN')")
     @PutMapping("/update")
     public Result<?> updateUser(@RequestBody SysUser sysUser) {
-        boolean success = sysUserService.updateUser(sysUser);
-        if (success) {
-            return Result.success();
-        } else {
-            throw new BizException(ResultCode.BAD_REQUEST, "更新失败:用户名重复或者是空的");
-        }
+        // 失败原因（用户名重复 / 邮箱占用 / 手机号占用 / 昵称长度）由 service 按性质抛对应 code
+        sysUserService.updateUser(sysUser);
+        return Result.success();
     }
 
     //改名字

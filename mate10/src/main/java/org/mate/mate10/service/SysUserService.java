@@ -11,9 +11,11 @@ public interface SysUserService extends IService<SysUser> {
 
     SysUser getByEmpNo(String empNo);
 
-    boolean addUser(SysUser sysUser);
+    // 新增/更新用户：失败用异常表达（400 参数 / 404 不存在 / 409 冲突），
+    // 不再用 boolean —— boolean 装不下三种原因，调用方只能给一句模糊文案
+    void addUser(SysUser sysUser);
 
-    boolean updateUser(SysUser sysUser);
+    void updateUser(SysUser sysUser);
 
     void updatePassword(Long userId, String oldPassword, String newPassword);
 
@@ -27,8 +29,6 @@ public interface SysUserService extends IService<SysUser> {
 
     boolean updateUsername(Long userId, String username);
     boolean existsByPhone(String phone);
-
-    boolean existsByNickname(String nickname);
 
     Long registerByRoster(SysUser user, String empNo);
 

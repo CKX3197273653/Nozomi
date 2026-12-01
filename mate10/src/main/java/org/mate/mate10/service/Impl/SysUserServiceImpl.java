@@ -1,7 +1,9 @@
 package org.mate.mate10.service.Impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import java.util.Objects;
 import lombok.extern.slf4j.Slf4j;
 import org.mate.mate10.common.BizException;
 import org.mate.mate10.common.PasswordPolicy;
@@ -81,22 +83,104 @@ SysUserServiceImpl(SysUserMapper sysUserMapper,PasswordEncoder passwordEncoder, 
         return count(queryWrapper) > 0;
     }
 
-    // 增
-    @Override
-    public boolean addUser(SysUser sysUser) {
-        if (sysUser == null){
+    /**
+     * 通用的「排除自己」唯一性判断：空白值不算重复（email/phone 允许留空）。
+     * 唯一索引对 NULL 不生效，所以"不填"必须落到 NULL 而不是空串。
+     */
+    private boolean existsOther(SFunction<SysUser, ?> column, String val, Long excludeId) {
+        if (!StringUtils.hasText(val)) {
             return false;
         }
-        if (isUsernameDuplicate(sysUser.getUsername(), null)) {
-            return false;
+        return lambdaQuery()
+                .eq(column, val.trim())
+                // 条件式的 ne：excludeId 为 null（新增场景）时不能生成 `id <> null`，
+                // 那在 SQL 里恒为 NULL，条件形同虚设，会退化成"永远不算重复"
+                .ne(excludeId != null, SysUser::getId, excludeId)
+                .exists();
+    }
+
+    /**
+     * 只有「值真的变了」才校验唯一性。
+     * 原因：库里已存在历史重复数据（如 3 个同名昵称）时，
+     * 若无条件校验，改一句手机号也会被重复的昵称拦住。
+     */
+    private void checkUnique(SFunction<SysUser, ?> column, String newVal,
+                             String oldVal, Long id, String errMsg) {
+        if (Objects.equals(oldVal, newVal)) {
+            return;
+        }
+        if (existsOther(column, newVal, id)) {
+            throw new BizException(ResultCode.CONFLICT, errMsg);
+        }
+    }
+
+    /**
+     * 昵称规则：非空 + 2~20 字符（与前端 Login.vue 的表单校验一致）。
+     * 返回 null 表示合规；返回字符串表示错误文案。
+     * 拆成「返回文案」而不是直接抛异常，是因为注册和管理员编辑
+     * 各自需要不同的异常类型（RegisterRejectedException / BizException）。
+     */
+    private String nicknameError(String nickname) {
+        String n = nickname == null ? null : nickname.trim();
+        if (!StringUtils.hasText(n)) {
+            return "昵称不能为空";
+        }
+        if (n.length() < 2 || n.length() > 20) {
+            return "昵称长度需在 2~20 个字符之间";
+        }
+        return null;
+    }
+
+    /**
+     * 昵称是「显示名」，允许重名（同名的"张师傅"可以有两位）；
+     * 但必须有长度限制。
+     */
+    private String normalizeNickname(String nickname) {
+        String err = nicknameError(nickname);
+        if (err != null) {
+            throw new BizException(ResultCode.BAD_REQUEST, err);
+        }
+        return nickname.trim();
+    }
+
+    // 增（管理员手工新增）
+    @Override
+    public void addUser(SysUser sysUser) {
+        if (sysUser == null) {
+            throw new BizException(ResultCode.BAD_REQUEST, "用户信息不能为空");
+        }
+        String username = sysUser.getUsername() == null ? null : sysUser.getUsername().trim();
+        if (!StringUtils.hasText(username)) {
+            throw new BizException(ResultCode.BAD_REQUEST, "用户名不能为空");
+        }
+        if (isUsernameDuplicate(username, null)) {
+            throw new BizException(ResultCode.CONFLICT, "用户名已存在");
+        }
+        String email = StringUtils.hasText(sysUser.getEmail()) ? sysUser.getEmail().trim() : null;
+        String phone = StringUtils.hasText(sysUser.getPhone()) ? sysUser.getPhone().trim() : null;
+        // 与 updateUser 同一套规矩：email/phone 必须唯一（唯一索引兜底），昵称只校验长度
+        if (existsOther(SysUser::getEmail, email, null)) {
+            throw new BizException(ResultCode.CONFLICT, "邮箱已被使用");
+        }
+        if (existsOther(SysUser::getPhone, phone, null)) {
+            throw new BizException(ResultCode.CONFLICT, "手机号已被使用");
         }
         String pwdErr = PasswordPolicy.validate(sysUser.getPassword());
         if (pwdErr != null) {
-            return false;
+            throw new BizException(ResultCode.BAD_REQUEST, pwdErr);
         }
+        if (StringUtils.hasText(sysUser.getNickname())) {
+            sysUser.setNickname(normalizeNickname(sysUser.getNickname()));
+        }
+        sysUser.setUsername(username);
+        sysUser.setEmail(email);
+        sysUser.setPhone(phone);
         sysUser.setPassword(passwordEncoder.encode(sysUser.getPassword()));
         sysUser.setStatus(1);
-        return save(sysUser);
+        if (!save(sysUser)) {
+            throw new BizException(ResultCode.BAD_REQUEST, "新增用户失败，请重试");
+        }
+        log.info("[User] 管理员新增用户 username={}", username);
     }
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -106,9 +190,12 @@ SysUserServiceImpl(SysUserMapper sysUserMapper,PasswordEncoder passwordEncoder, 
         if (!StringUtils.hasText(user.getUsername())) {
             throw new RegisterRejectedException("用户名不能为空");
         }
-        if (!StringUtils.hasText(user.getNickname())) {
-            throw new RegisterRejectedException("昵称不能为空");
+        // 昵称：只校验「非空 + 2~20」，不再校验唯一（显示名允许重名）
+        String nickErr = nicknameError(user.getNickname());
+        if (nickErr != null) {
+            throw new RegisterRejectedException(nickErr);
         }
+        user.setNickname(user.getNickname().trim());
         if (!StringUtils.hasText(user.getPhone())) {
             throw new RegisterRejectedException("手机号不能为空");
         }
@@ -134,9 +221,7 @@ SysUserServiceImpl(SysUserMapper sysUserMapper,PasswordEncoder passwordEncoder, 
         if (existsByEmail(user.getEmail())) {
             throw new RegisterRejectedException("邮箱已被注册");
         }
-        if (existsByNickname(user.getNickname())) {
-            throw new RegisterRejectedException("昵称已存在");
-        }
+        // 昵称不校验唯一：同名的"张师傅"可以有两位
         if (existsByPhone(user.getPhone())) {
             throw new RegisterRejectedException("手机号已存在");
         }
@@ -162,28 +247,42 @@ SysUserServiceImpl(SysUserMapper sysUserMapper,PasswordEncoder passwordEncoder, 
     }
     //改
     @Override
-    public boolean updateUser(SysUser sysUser) {
-        if (sysUser.getId() == null) {
-            return false;
+    public void updateUser(SysUser sysUser) {
+        if (sysUser == null || sysUser.getId() == null) {
+            throw new BizException(ResultCode.BAD_REQUEST, "用户 id 不能为空");
         }
-        SysUser existUser = getById(sysUser.getId());
-        if (existUser == null) {
-            return false;
+        Long id = sysUser.getId();
+        SysUser exist = getById(id);
+        if (exist == null) {
+            throw new BizException(ResultCode.NOT_FOUND, "用户不存在");
         }
+        String username = sysUser.getUsername() == null ? null : sysUser.getUsername().trim();
+        if (!StringUtils.hasText(username)) {
+            throw new BizException(ResultCode.BAD_REQUEST, "用户名不能为空");
+        }
+        // 昵称只校验长度，不校验唯一
+        String nickname = normalizeNickname(sysUser.getNickname());
+        // 空串一律归一成 null：唯一索引对 '' 生效、对 NULL 不生效，
+        // 否则第二个「空邮箱」用户就会撞 uk_email，报成 500
+        String email = StringUtils.hasText(sysUser.getEmail()) ? sysUser.getEmail().trim() : null;
+        String phone = StringUtils.hasText(sysUser.getPhone()) ? sysUser.getPhone().trim() : null;
 
-        if (!existUser.getUsername().equals(sysUser.getUsername())) {
-            if (isUsernameDuplicate(sysUser.getUsername(), existUser.getId())) {
-                return false;
-            }
+        checkUnique(SysUser::getUsername, username, exist.getUsername(), id, "用户名已存在");
+        checkUnique(SysUser::getEmail, email, exist.getEmail(), id, "邮箱已被使用");
+        checkUnique(SysUser::getPhone, phone, exist.getPhone(), id, "手机号已被使用");
+
+        // 用 lambdaUpdate 显式 set：updateById 会忽略 null 字段 → "清空邮箱/手机号"永远写不进去
+        boolean ok = lambdaUpdate()
+                .eq(SysUser::getId, id)
+                .set(SysUser::getUsername, username)
+                .set(SysUser::getNickname, nickname)
+                .set(SysUser::getPhone, phone)
+                .set(SysUser::getEmail, email)
+                .update();
+        if (!ok) {
+            throw new BizException(ResultCode.NOT_FOUND, "更新失败：用户不存在或已被删除");
         }
-        //白名单只允许这几个字段,password根本不参与,不会被覆盖
-        SysUser patch = new SysUser();
-        patch.setId(sysUser.getId());
-        patch.setUsername(sysUser.getUsername());
-        patch.setNickname(sysUser.getNickname());
-        patch.setPhone(sysUser.getPhone());
-        patch.setEmail(sysUser.getEmail());
-        return updateById(patch);
+        log.info("[User] 更新用户 id={} username={}", id, username);
     }
 
     @Override
@@ -223,16 +322,6 @@ SysUserServiceImpl(SysUserMapper sysUserMapper,PasswordEncoder passwordEncoder, 
         }
         return this.lambdaQuery()
                 .eq(SysUser::getPhone, phone)
-                .exists();
-    }
-
-    @Override
-    public boolean existsByNickname(String nickname) {
-        if (!StringUtils.hasText(nickname)) {
-            return false;
-        }
-        return this.lambdaQuery()
-                .eq(SysUser::getNickname, nickname)
                 .exists();
     }
 

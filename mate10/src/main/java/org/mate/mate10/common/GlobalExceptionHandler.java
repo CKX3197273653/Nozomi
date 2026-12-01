@@ -150,6 +150,9 @@ public class GlobalExceptionHandler {
             "qc_report.uk_report_no",  "报告编号已存在",
             "sys_user.uk_username",    "用户名已存在",
             "sys_user.uk_email",       "邮箱已存在",
+            // V19 新增：并发穿透（两个请求同时通过代码校验）时靠它兜底，
+            // 否则会退化成含糊的「数据已存在」，排查时分不清是哪个字段撞了
+            "sys_user.uk_phone",       "手机号已存在",
             "sys_user.uk_user_emp_no", "该工号已被其他账号绑定",
             "sys_employee.uk_emp_no",  "该工号已在名册中"
     );
