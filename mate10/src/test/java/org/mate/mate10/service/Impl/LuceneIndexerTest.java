@@ -6,6 +6,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.mate.mate10.dto.rag.RetrievalHit;
 
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -39,9 +40,11 @@ class LuceneIndexerTest {
     void search_returnsIndexedText() {
         add("质量检测标准：划痕深度不超过0.1mm", "尺寸公差：长度±0.05mm");
 
-        List<String> hits = indexer.search("划痕标准", 5);
+        List<RetrievalHit> hits = indexer.search("划痕标准", 5);
 
-        assertThat(hits).contains("质量检测标准：划痕深度不超过0.1mm");
+        // 必须与 add() 里的原文【一字不差】：全角冒号 U+FF1A，不是半角 ":" + 空格
+        assertThat(hits).extracting(RetrievalHit::text)
+                .contains("质量检测标准：划痕深度不超过0.1mm");
     }
 
     @Test
@@ -49,10 +52,10 @@ class LuceneIndexerTest {
     void search_identifierBoosted() {
         add("报告 R20260812002 的缺陷分析", "这是一段普通的质量描述文字");
 
-        List<String> hits = indexer.search("分析 R20260812002 的根因", 5);
+        List<RetrievalHit> hits = indexer.search("分析 R20260812002 的根因", 5);
 
         assertThat(hits).isNotEmpty();
-        assertThat(hits.get(0)).contains("R20260812002");
+        assertThat(hits.get(0).text()).contains("R20260812002");
     }
 
     @Test
@@ -61,7 +64,7 @@ class LuceneIndexerTest {
         add("划痕标准：深度不超过0.1mm");
         indexer.clear();
 
-        List<String> hits = indexer.search("划痕", 5);
+        List<RetrievalHit> hits = indexer.search("划痕", 5);
 
         assertThat(hits).isEmpty();
     }
@@ -71,7 +74,7 @@ class LuceneIndexerTest {
     void search_emptyQuery() {
         add("划痕标准：深度不超过0.1mm");
 
-        List<String> hits = indexer.search("", 5);
+        List<RetrievalHit> hits = indexer.search("", 5);
 
         assertThat(hits).isEmpty();
     }

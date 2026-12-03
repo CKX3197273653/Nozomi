@@ -45,7 +45,8 @@ public class SysUserIntegrationTest {
         u.setPassword("pass123456");
         u.setNickname("集成测试");
 
-        assertThat(sysUserService.addUser(u)).isTrue();
+        sysUserService.addUser(u);              // 校验失败会抛 BizException → 测试自然失败
+        assertThat(u.getId()).isNotNull();      // save 回填了主键 = 真的插进库了
 
         SysUser logged = sysUserService.login("it_user_001", "pass123456");
         assertThat(logged).isNotNull();

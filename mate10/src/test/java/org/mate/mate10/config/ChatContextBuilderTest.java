@@ -4,12 +4,15 @@ import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.message.SystemMessage;
 import dev.langchain4j.data.message.UserMessage;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mate.mate10.document.ChatMessageDocument;
+import org.mate.mate10.dto.rag.RetrievalHit;
 import org.mate.mate10.service.MongoChatMessageService;
 import org.mate.mate10.service.RagService;
 import org.mate.mate10.service.ReportMemoryService;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 
@@ -20,6 +23,8 @@ import static org.mockito.Mockito.*;
 
 class ChatContextBuilderTest {
 
+    private static final String SYSTEM_PROMPT = "你是质检分析助手";
+
     private final MongoChatMessageService messageService = mock(MongoChatMessageService.class);
     private final RagService ragService = mock(RagService.class);
     private final ChatProperties chatProperties = new ChatProperties();
@@ -27,6 +32,15 @@ class ChatContextBuilderTest {
 
     private final ChatContextBuilder builder = new ChatContextBuilder(messageService,ragService,chatProperties,reportMemoryService);
 
+    /**
+     * systemPromptText 由 @PostConstruct 从 classpath 读文件填充；单元测试没有 Spring 容器，
+     * 这里直接注入一段已知文本 —— 「读不到文件要启动失败」那件事由启动期校验负责，
+     * 不该让 8 条上下文组装用例陪绑（修复前它们全红在 systemPromptText == null）。
+     */
+    @BeforeEach
+    void injectSystemPrompt() {
+        ReflectionTestUtils.setField(builder, "systemPromptText", SYSTEM_PROMPT);
+    }
 
     @Test
     @DisplayName("首轮对话：历史为空时，上下文 = SystemMessage + 当前问题")
@@ -97,7 +111,10 @@ class ChatContextBuilderTest {
     @DisplayName("qc 模式：应该注入知识库检索到的资料")
     void build_qcMode_shouldInjectRagContext() {
         when(messageService.getRecentMessages(anyLong(), anyInt())).thenReturn(List.of());
-        when(ragService.retrieve("划痕标准")).thenReturn("划痕深度不超过 0.1mm");
+        // 实现走 retrieveHits（拿到正文 + 来源），再 format 成一段文本；不再是旧的 retrieve(String)
+        when(ragService.retrieveHits("划痕标准"))
+                .thenReturn(List.of(RetrievalHit.of("划痕深度不超过 0.1mm", "标准.md")));
+        when(ragService.format(anyList())).thenReturn("划痕深度不超过 0.1mm");
 
         List<ChatMessage> messages = builder.build(1L, "划痕标准", "qc");
 
@@ -111,7 +128,8 @@ class ChatContextBuilderTest {
     @DisplayName("qc 模式：知识库无结果时，不注入空资料")
     void build_qcMode_noResult_shouldNotInject() {
         when(messageService.getRecentMessages(anyLong(), anyInt())).thenReturn(List.of());
-        when(ragService.retrieve(anyString())).thenReturn(null);
+        when(ragService.retrieveHits(anyString())).thenReturn(List.of());
+        when(ragService.format(anyList())).thenReturn(null);
 
         List<ChatMessage> messages = builder.build(1L, "问题", "qc");
 
@@ -125,7 +143,8 @@ class ChatContextBuilderTest {
 
         builder.build(1L, "问题", "general");
 
-        verify(ragService, never()).retrieve(anyString());
+        // 断言必须盯着实现真正调用的那个方法；verify(never()).retrieve() 现在是恒真的假断言
+        verify(ragService, never()).retrieveHits(anyString());
     }
 
     private ChatMessageDocument doc(String role, String content) {
