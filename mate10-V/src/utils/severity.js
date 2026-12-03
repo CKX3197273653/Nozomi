@@ -2,7 +2,7 @@
 const ALIAS = {
     '合格': 'NONE',    NONE: 'NONE',      NORMAL: 'NONE',
     '轻微': 'MINOR',   MINOR: 'MINOR',    LOW: 'MINOR',
-    '一般': 'GENERAL', GENERAL: 'GENERAL', MEDIUM: 'GENERAL',
+    '一般': 'GENERAL', GENERAL: 'GENERAL', MEDIUM: 'GENERAL', WARNING: 'GENERAL',
     '严重': 'SEVERE',  SEVERE: 'SEVERE',  HIGH: 'SEVERE',
     '致命': 'FATAL',   FATAL: 'FATAL',    CRITICAL: 'FATAL',
 }

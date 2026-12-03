@@ -48,8 +48,11 @@ public enum QcSeverity {
 
     /*
     * 严格解析: 只认"完整写法", 不做 contains 模糊匹配 —— 表单/接口入参用这个。
-    * 中文标签(合格/轻微/一般/严重/致命) 或 已知英文别名(NONE/LOW/MEDIUM/HIGH/CRITICAL…) 之外, 一律 null,
+    * 中文标签(合格/轻微/一般/严重/致命) 或 已知英文别名(NONE/LOW/MEDIUM/WARNING/HIGH/CRITICAL…) 之外, 一律 null,
     * 由调用方报 400 让用户自己改。宁可他改一次, 也不要静默存一个错等级。
+     * <p>
+     * 注意: 别名表必须和 parse() 以及前端 severity.js 的 ALIAS 对齐。
+     * 曾经漏过 WARNING —— parse 认、parseExact 不认、前端也不认, 同一个词三个答案。
     * */
     public static QcSeverity parseExact(String raw) {
         if (raw == null) {
@@ -67,7 +70,7 @@ public enum QcSeverity {
         return switch (s.toUpperCase()) {
             case "NONE", "NORMAL", "QUALIFIED" -> QUALIFIED;
             case "MINOR", "LOW" -> MINOR;
-            case "GENERAL", "MEDIUM" -> GENERAL;
+            case "GENERAL", "MEDIUM", "WARNING" -> GENERAL;
             case "SEVERE", "HIGH" -> SEVERE;
             case "FATAL", "CRITICAL" -> FATAL;
             default -> null;

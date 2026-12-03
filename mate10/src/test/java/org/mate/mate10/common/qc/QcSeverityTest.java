@@ -40,6 +40,8 @@ class QcSeverityTest {
         assertEquals(QcSeverity.SEVERE, QcSeverity.parseExact("  severe  "));
         assertEquals(QcSeverity.FATAL, QcSeverity.parseExact("CRITICAL"));
         assertEquals(QcSeverity.GENERAL, QcSeverity.parseExact("MEDIUM"));
+        // WARNING 是 AI 工具说明里明写的合法值（QcAgentTools），parse 一直认，parseExact 曾漏
+        assertEquals(QcSeverity.GENERAL, QcSeverity.parseExact("WARNING"));
         assertEquals(QcSeverity.MINOR, QcSeverity.parseExact("LOW"));
         assertEquals(QcSeverity.QUALIFIED, QcSeverity.parseExact("NONE"));
     }
