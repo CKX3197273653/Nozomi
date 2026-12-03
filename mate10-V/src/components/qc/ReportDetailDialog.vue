@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { exportReportPdf } from '@/api/qc'
 import { severityMeta } from '@/utils/severity'
@@ -12,6 +12,21 @@ const props = defineProps({
 })
 
 const exporting = ref(false)
+
+// 源文件名：fileUrl 可能是 /files/x.pdf 或 uploads/qc/x.pdf，取最后一段并去掉 query
+const sourceFileName = computed(() => {
+  const u = props.report?.fileUrl
+  if (!u) return ''
+  const clean = String(u).split('?')[0]
+  return clean.split('/').pop() || clean
+})
+
+// 只有「本来有附件、但实体文件已不在」才算失效。
+// 注意 fileUrl 为空时后端 attachmentExists 同样返回 false，所以必须先判 fileUrl，
+// 否则手工建单（压根没附件）会被误报成「文件已删除」。
+const sourceMissing = computed(() =>
+  !!props.report?.fileUrl && props.report?.fileExists === false
+)
 
 const onExportPdf = async () => {
   const no = props.report?.reportNo
@@ -61,6 +76,17 @@ const STATUS_TAG = {
       <el-descriptions-item label="生产线">{{ report.productionLine }}</el-descriptions-item>
       <el-descriptions-item label="检验员">{{ report.inspector }}</el-descriptions-item>
       <el-descriptions-item label="文件类型">{{ report.fileType }}</el-descriptions-item>
+      <el-descriptions-item label="源文件">
+        <template v-if="!report.fileUrl">
+          <span class="file-none">-</span>
+        </template>
+        <template v-else-if="sourceMissing">
+          <span class="file-missing">{{ sourceFileName }}（文件已删除，无法再解析）</span>
+        </template>
+        <template v-else>
+          {{ sourceFileName }}<span class="file-ok">已上传</span>
+        </template>
+      </el-descriptions-item>
       <el-descriptions-item label="状态">
         <el-tag :type="STATUS_TAG[report.status] || 'info'" size="small">
           {{ STATUS_MAP[report.status] || report.status }}
@@ -128,5 +154,17 @@ const STATUS_TAG = {
   font-size: 16px;
   font-weight: 600;
   color: #fff;
+}
+/* 源文件三态：正常=正文色 + 灰绿灯「已上传」；失效=灰；没有附件=灰短横 */
+.file-ok {
+  margin-left: 8px;
+  font-size: 12px;
+  color: #7fe8c8;
+}
+.file-missing {
+  color: #8a8f98;
+}
+.file-none {
+  color: #8a8f98;
 }
 </style>
