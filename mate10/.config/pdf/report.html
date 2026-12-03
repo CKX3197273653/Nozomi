@@ -6,7 +6,8 @@
 <style>
   @page { size: A4; margin: 15mm 13mm 16mm 13mm; }
   @page { @bottom-center { content: "${msg.footer}"; font-family: ${fontFamily}; font-size: 8.5pt; color: #888888; padding-bottom: 4mm; } }
-  body { font-family: "${fontFamily}"; font-size: 10.5pt; color: #222222; margin: 0; }
+  body { font-family: "${fontFamily}"; font-size: 10.5pt; color: #222222; margin: 0;
+    line-height: 1.45; }
   h1 { font-size: 17pt; text-align: center; margin: 0 0 5mm 0; font-weight: normal; }
   h2 { font-size: 11.5pt; margin: 6mm 0 2mm 0; font-weight: normal;
     border-left: 3pt solid #444444; padding-left: 3mm; }
@@ -48,11 +49,11 @@
 <h2>${msg.defects}</h2>
 <table>
   <tr>
-    <th>${msg.defectType}</th>
-    <th>${msg.defectPosition}</th>
-    <th>${msg.severity}</th>
-    <th>${msg.description}</th>
-    <th>${msg.confirmed}</th>
+    <th style="width:13%">${msg.defectType}</th>
+    <th style="width:13%">${msg.defectPosition}</th>
+    <th style="width:11%">${msg.severity}</th>
+    <th style="width:51%">${msg.description}</th>
+    <th style="width:12%">${msg.confirmed}</th>
   </tr>
   ${rows.defects}
 </table>
@@ -60,8 +61,8 @@
 <h2>${msg.productionParams}</h2>
 <table>
   <tr>
-    <td class="lbl">${msg.temperature}</td><td>${p.temperature}</td>
-    <td class="lbl">${msg.pressure}</td><td>${p.pressure}</td>
+    <td class="lbl" style="width:18%">${msg.temperature}</td><td style="width:25%">${p.temperature}</td>
+    <td class="lbl" style="width:15%">${msg.pressure}</td><td style="width:42%">${p.pressure}</td>
   </tr>
   <tr>
     <td class="lbl">${msg.humidity}</td><td>${p.humidity}</td>
