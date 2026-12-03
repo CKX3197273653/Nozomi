@@ -21,7 +21,7 @@
         <lombok.version>1.18.42</lombok.version>
         <springdoc.version>2.8.13</springdoc.version>
         <flying-saucer.version>9.4.0</flying-saucer.version>
-        <pdfbox.version>3.0.5</pdfbox.version>
+        <pdfbox.version>3.0.8</pdfbox.version>
         <pdf.version>3.0.5</pdf.version>
         <easypoi.version>4.0.0</easypoi.version>
         <jsoup.version>1.21.2</jsoup.version>
@@ -37,7 +37,7 @@
         <jjwt-impl.version>0.11.5</jjwt-impl.version>
         <jjwt-api.version>0.11.5</jjwt-api.version>
         <mybatis-spring.version>3.0.4</mybatis-spring.version>
-        <tess4j.version>5.7.0</tess4j.version>
+        <tess4j.version>5.21.0</tess4j.version>
         <ollama4j.version>1.1.0</ollama4j.version>
         <milvus-sdk-java.version>2.6.18</milvus-sdk-java.version>
         <langchain4j-open>1.14.1</langchain4j-open>
