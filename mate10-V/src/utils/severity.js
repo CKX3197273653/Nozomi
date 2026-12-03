@@ -25,5 +25,12 @@ export function severityMeta(raw) {
 export const SEVERITY_ORDER = ['NONE', 'MINOR', 'GENERAL', 'SEVERE', 'FATAL']
 // 归一：各种写法折成规范键，认不出返回 null（不要默认当「合格」）
 export function severityKey(raw) {
-    return Object.hasOwn(ALIAS, raw) ? ALIAS[raw] : null
+    if (raw == null) return null
+    const s = String(raw).trim()
+    if (Object.hasOwn(ALIAS, s)) return ALIAS[s]
+    // 英文别名按大写再查一次：后端 parse/parseExact 都会 toUpperCase，
+    // 前端不该因为库里存的是 "warning" 就把英文原样吐到界面上。
+    // 中文键 toUpperCase() 后不变，这一步对中文是无副作用的。
+    const upper = s.toUpperCase()
+    return Object.hasOwn(ALIAS, upper) ? ALIAS[upper] : null
 }
