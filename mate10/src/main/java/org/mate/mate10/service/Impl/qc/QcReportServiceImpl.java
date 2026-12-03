@@ -773,4 +773,11 @@ public class QcReportServiceImpl implements QcReportService {
         }
         return qcReportMapper.selectByReportNo(reportNo.trim());
     }
+
+    @Override
+    public QcReport getArchivedByReportNo(String reportNo){
+        if(!StringUtils.hasText(reportNo))return null;
+        //编号粘贴容易带有空格,加个trim()
+        return qcReportMapper.selectArchivedByReportNo(reportNo.trim());
+    }
 }

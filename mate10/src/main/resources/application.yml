@@ -32,6 +32,11 @@ mybatis-plus:
       id-type: auto
 
 app:
+  pdf:
+    template-dir: ${PDF_TEMPLATE_DIR:.config/pdf}
+    template: report.html
+    messages: report.properties
+    font: fonts/NotoSansSC-Regular.ttf
   rag:
     top-k: 10
     max-chunk-chars: 400
@@ -78,3 +83,4 @@ judge:
   max-tokens: 2000
   timeout-seconds: 60
   max-retries: 1
+

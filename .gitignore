@@ -67,3 +67,10 @@ Thumbs.db
 mate10/.jlsp/
 mate10/.arts/
 
+# PDF 模板字体（默认忽略：商业字体不可分发，大二进制不进版本库；模板与文案照常提交）
+mate10/.config/pdf/fonts/*.ttf
+mate10/.config/pdf/fonts/*.otf
+mate10/.config/pdf/fonts/*.ttc
+# 例外：可再分发的开源字体必须进库，否则 clone 后导出 PDF 直接失败
+!mate10/.config/pdf/fonts/NotoSansSC-Regular.ttf
+

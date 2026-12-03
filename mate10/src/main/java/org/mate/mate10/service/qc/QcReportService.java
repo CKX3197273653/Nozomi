@@ -38,6 +38,8 @@ public interface QcReportService {
 
     //归档单详情(带归档人用户名);不是归档行返回 null
     QcReport getArchivedById(Long id);
+    //归档单详情(按业务编号);不是归档行返回空
+    QcReport getArchivedByReportNo(String reportNo);
     //产品名称查询
     List<QcReport> getByProductName(String productName);
     //状态查询

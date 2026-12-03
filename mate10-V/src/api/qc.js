@@ -132,3 +132,33 @@ export function getDefects3D(reportId) {
 export function getParamByReportId(reportId) {
   return request.get(`/api/qc/param/report/${reportId}`)
 }
+
+
+/** 导出报告 PDF（统一模板）。reportNo 是业务编号，不需要查 id */
+export async function exportReportPdf(reportNo) {
+  const token = localStorage.getItem('token')
+  const resp = await fetch(`/api/qc/report/${encodeURIComponent(reportNo)}/pdf`, {
+    headers: { 'Authorization': 'Bearer ' + token }
+  })
+
+  const type = resp.headers.get('content-type') || ''
+  // 成功=application/pdf;后端异常=真 404 + {code,msg} JSON
+  if (!resp.ok || !type.includes('application/pdf')) {
+    let msg = '导出失败'
+    try {
+      const data = await resp.json()
+      msg = data?.msg || msg
+    } catch (_) { /* 不是 JSON 就用默认文案 */ }
+    throw new Error(msg)
+  }
+
+  const blob = await resp.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = reportNo + '.pdf'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}

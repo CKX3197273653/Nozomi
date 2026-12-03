@@ -26,6 +26,9 @@ RUN apt-get update \
 
 COPY --from=builder /build/target/*.jar app.jar
 
+# PDF 模板 + 文案 + 字体放在 jar 外，改文案不用重新打包
+COPY .config/pdf /app/.config/pdf
+
 # 时区
 ENV TZ=Asia/Shanghai
 

@@ -1,12 +1,30 @@
 <script setup>
+import { ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { exportReportPdf } from '@/api/qc'
 import { severityMeta } from '@/utils/severity'
 
 const visible = defineModel({ type: Boolean, default: false })
 
-defineProps({
+const props = defineProps({
   report: { type: Object, default: () => ({}) },
   defects: { type: Array, default: () => [] }
 })
+
+const exporting = ref(false)
+
+const onExportPdf = async () => {
+  const no = props.report?.reportNo
+  if (!no) { ElMessage.warning('缺少报告编号'); return }
+  exporting.value = true
+  try {
+    await exportReportPdf(no)
+  } catch (e) {
+    ElMessage.error(e.message || '导出失败')
+  } finally {
+    exporting.value = false
+  }
+}
 
 const STATUS_MAP = {
   PENDING: '待处理',
@@ -22,10 +40,20 @@ const STATUS_TAG = {
   FAILED: 'danger',
   ROOT_CAUSE_COMPLETED: 'success'
 }
+
 </script>
 
 <template>
-  <el-dialog v-model="visible" title="报告详情" width="720px">
+  <el-dialog v-model="visible" width="720px">
+    <template #header>
+      <div class="dd-header">
+        <span class="dd-title">报告详情</span>
+        <el-button type="primary" size="small"
+                   :loading="exporting" @click="onExportPdf">
+          导出 PDF
+        </el-button>
+      </div>
+    </template>
     <el-descriptions :column="2" border>
       <el-descriptions-item label="报告编号">{{ report.reportNo }}</el-descriptions-item>
       <el-descriptions-item label="产品名称">{{ report.productName }}</el-descriptions-item>
@@ -89,5 +117,16 @@ const STATUS_TAG = {
   font-size: 15px;
   font-weight: 600;
   color: #7fe8c8;
+}
+.dd-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: 28px;   /* 给右上角 × 留位,否则按钮会被压住 */
+}
+.dd-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #fff;
 }
 </style>

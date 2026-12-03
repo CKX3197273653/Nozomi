@@ -6,8 +6,14 @@ import org.mate.mate10.common.AttachmentResolver;
 import org.mate.mate10.common.BizException;
 import org.mate.mate10.common.ResultCode;
 import org.mate.mate10.common.qc.QcSeverityChangeType;
-import org.mate.mate10.service.qc.QcSeverityBackfillService;
-import org.mate.mate10.service.qc.QcSeverityGradingService;
+import org.mate.mate10.entity.qc.QcDefect;
+import org.mate.mate10.entity.qc.QcProductionParam;
+import org.mate.mate10.service.Impl.qc.QcReportPdfService;
+import org.mate.mate10.service.qc.*;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.mate.mate10.common.Result;
 import org.mate.mate10.common.qc.QcReportFieldExtractor;
@@ -16,13 +22,13 @@ import org.mate.mate10.dto.ReportAuditDTO;
 import org.mate.mate10.entity.qc.QcReport;
 import org.mate.mate10.service.FileParseService;
 import org.mate.mate10.service.ReportAuditService;
-import org.mate.mate10.service.qc.QcManualReportService;
-import org.mate.mate10.service.qc.QcReportService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -49,6 +55,12 @@ public class QcReportController {
     private FileParseService fileParseService;
     @Autowired
     private QcManualReportService manualReportService;
+    @Autowired
+    private QcDefectService qcDefectService;
+    @Autowired
+    private QcProductionParamService qcProductionParamService;
+    @Autowired
+    private QcReportPdfService qcReportPdfService;
 
     private static final long MAX_FILE_SIZE = 20L * 1024 * 1024;
 
@@ -497,5 +509,43 @@ public class QcReportController {
 
         QcSeverityBackfillService.RecalcAllResult result = backfillService.recomputeAll(operator, dryRun);
         return Result.success(result);
+    }
+
+    //导出 PDF(统一模板):用业务编号定位,在用报告=所有登录用户;归档报告=仅 ADMIN(非 ADMIN 一律 404)
+    @GetMapping("/{reportNo}/pdf")
+    public ResponseEntity<byte[]> exportPdf(@PathVariable String reportNo) {
+        if (reportNo == null || reportNo.isBlank()) {
+            throw new BizException(ResultCode.BAD_REQUEST, "reportNo 不能为空");
+        }
+        QcReport report = qcReportService.getByReportNo(reportNo);
+        boolean archived = false;
+        if (report == null) {
+            //@TableLogic 把归档行挡在 getByReportNo 之外,这里单独捞一次
+            report = qcReportService.getArchivedByReportNo(reportNo);
+            archived = true;
+            if (report != null && !currentUser.isAdmin()) {
+                //403 等于告诉对方"这份存在但你没权限",所以对外统一说"不存在"
+                throw new BizException(ResultCode.NOT_FOUND, "报告不存在: " + reportNo);
+            }
+        }
+        if (report == null) {
+            throw new BizException(ResultCode.NOT_FOUND, "报告不存在: " + reportNo);
+        }
+
+        Long id = report.getId();
+        List<QcDefect> defects = qcDefectService.getByReportId(id);
+        QcProductionParam param = qcProductionParamService.getByReportId(id);
+        byte[] pdf = qcReportPdfService.render(report, defects, param);
+
+        String name = reportNo.replaceAll("[\\r\\n\"\\\\]", "") + ".pdf";
+        String encoded = URLEncoder.encode(name, StandardCharsets.UTF_8).replace("+", "%20");
+        log.info("[PDF] 导出 reportNo={} id={} archived={} bytes={}",
+                reportNo, id, archived, pdf.length);
+
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename*=UTF-8''" + encoded)
+                .cacheControl(CacheControl.noStore())
+                .body(pdf);
     }
 }

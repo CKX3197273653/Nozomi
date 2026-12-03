@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta charset="UTF-8"/>
+<title>${msg.title}</title>
+<style>
+  @page { size: A4; margin: 15mm 13mm 16mm 13mm; }
+  @page { @bottom-center { content: "${msg.footer}"; font-family: ${fontFamily}; font-size: 8.5pt; color: #888888; padding-bottom: 4mm; } }
+  body { font-family: "${fontFamily}"; font-size: 10.5pt; color: #222222; margin: 0; }
+  h1 { font-size: 17pt; text-align: center; margin: 0 0 5mm 0; font-weight: normal; }
+  h2 { font-size: 11.5pt; margin: 6mm 0 2mm 0; font-weight: normal;
+    border-left: 3pt solid #444444; padding-left: 3mm; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border: 0.5pt solid #888888; padding: 1.8mm 2.4mm; vertical-align: top;
+    font-size: 10pt; }
+  th { background-color: #eeeeee; font-weight: normal; text-align: left; }
+  td.lbl { width: 20%; background-color: #f6f6f6; }
+</style>
+</head>
+
+<body>
+
+<h1>${msg.title}</h1>
+
+<table>
+  <tr>
+    <td class="lbl">${msg.reportNo}</td><td>${r.reportNo}</td>
+    <td class="lbl">${msg.inspectTime}</td><td>${r.inspectTime}</td>
+  </tr>
+  <tr>
+    <td class="lbl">${msg.productName}</td><td>${r.productName}</td>
+    <td class="lbl">${msg.productBatch}</td><td>${r.productBatch}</td>
+  </tr>
+  <tr>
+    <td class="lbl">${msg.productionLine}</td><td>${r.productionLine}</td>
+    <td class="lbl">${msg.inspector}</td><td>${r.inspector}</td>
+  </tr>
+  <tr>
+    <td class="lbl">${msg.severityLevel}</td><td>${r.severityLevel}</td>
+    <td class="lbl">${msg.totalDefects}</td><td>${r.totalDefects}</td>
+  </tr>
+  <tr>
+    <td class="lbl">${msg.scrap}</td><td>${r.scrap}</td>
+    <td class="lbl">${msg.status}</td><td>${r.status}</td>
+  </tr>
+</table>
+
+<h2>${msg.defects}</h2>
+<table>
+  <tr>
+    <th>${msg.defectType}</th>
+    <th>${msg.defectPosition}</th>
+    <th>${msg.severity}</th>
+    <th>${msg.description}</th>
+    <th>${msg.confirmed}</th>
+  </tr>
+  ${rows.defects}
+</table>
+
+<h2>${msg.productionParams}</h2>
+<table>
+  <tr>
+    <td class="lbl">${msg.temperature}</td><td>${p.temperature}</td>
+    <td class="lbl">${msg.pressure}</td><td>${p.pressure}</td>
+  </tr>
+  <tr>
+    <td class="lbl">${msg.humidity}</td><td>${p.humidity}</td>
+    <td class="lbl">${msg.speed}</td><td>${p.speed}</td>
+  </tr>
+  <tr>
+    <td class="lbl">${msg.operator}</td><td>${p.operator}</td>
+    <td class="lbl">${msg.remark}</td><td>${p.remark}</td>
+  </tr>
+</table>
+</body>
+</html>
