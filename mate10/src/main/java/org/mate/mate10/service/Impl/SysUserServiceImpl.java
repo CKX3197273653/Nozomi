@@ -3,6 +3,7 @@ package org.mate.mate10.service.Impl;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import java.time.LocalDateTime;
 import java.util.Objects;
 import lombok.extern.slf4j.Slf4j;
 import org.mate.mate10.common.BizException;
@@ -48,6 +49,16 @@ SysUserServiceImpl(SysUserMapper sysUserMapper,PasswordEncoder passwordEncoder, 
         // 配合disableUser针对封禁用户
         if (user.getStatus() == 0) {
             return null;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        try {
+            lambdaUpdate()
+                    .eq(SysUser::getId, user.getId())
+                    .set(SysUser::getLastLoginTime, now)
+                    .update();
+            user.setLastLoginTime(now);
+        } catch (Exception e) {
+            log.warn("[User] 记录登录时间失败 id={}", user.getId(), e);
         }
         return user;
     }
