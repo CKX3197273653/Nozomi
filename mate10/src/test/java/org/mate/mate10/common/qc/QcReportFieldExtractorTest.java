@@ -113,4 +113,51 @@ class QcReportFieldExtractorTest {
         assertEquals("铝合金外壳", fields.get("productName"));
         assertFalse(fields.containsKey("productBatch"), "识别不到的字段不能以 null 出现在 map 里");
     }
+
+    /* ==================== OCR 汉字间空格 ====================
+     * tesseract 对中文逐字插空格："报 告 编 号 : R20260818001"。
+     * 标签是硬匹配，不归一就只有 reportNo 能靠兜底正则命中。
+     * 归一本身有两个坑，各配一条反例。 */
+
+    /**
+     * 正例：OCR 文本五个字段都要抽到，且值必须干净。
+     * 无归一 -> productName 为 null（FAIL）；
+     * 归一写成 \s+ -> 换行被吃掉，值串成 "转向节左产品批次"（也 FAIL）。
+     */
+    @Test
+    void 正例_OCR字间空格也能抽到且值不串行() {
+        QcReportFieldExtractor.Extracted e = QcReportFieldExtractor.extract("""
+                报 告 编 号 : R20260818001
+                产 品 名 称 : 转 向 节 左
+                产 品 批 次 : SY-20261018-A
+                生 产 线 : 悬 挂 产 线
+                检 验 员 : 小 王
+                """);
+
+        assertEquals("R20260818001", e.reportNo());
+        assertEquals("转向节左", e.productName());
+        assertEquals("SY-20261018-A", e.productBatch());
+        assertEquals("悬挂产线", e.productionLine());
+        assertEquals("小王", e.inspector());
+        assertTrue(e.missing().isEmpty(), "五字段都该抽到, 实际 missing=" + e.missing());
+    }
+
+    /** 反例守卫：两行汉字之间夹换行时，换行不能被当成"字间空白"删掉 */
+    @Test
+    void 反例_归一不能吃掉换行() {
+        String normalized = QcReportFieldExtractor.CJK_GAP
+                .matcher("质 检 报 告\n报 告 编 号 : R20260818001").replaceAll("");
+
+        assertEquals(2, normalized.split("\n").length,
+                "换行必须保留, 实际归一结果=[" + normalized + "]");
+    }
+
+    /** 反例守卫：拉丁词内部的空格不能被粘掉（否则 "Aston Martin" -> "AstonMartin"） */
+    @Test
+    void 反例_归一不碰拉丁词之间的空格() {
+        String normalized = QcReportFieldExtractor.CJK_GAP
+                .matcher("产 品 名 称 : Aston Martin").replaceAll("");
+
+        assertTrue(normalized.contains("Aston Martin"), "实际归一结果=[" + normalized + "]");
+    }
 }

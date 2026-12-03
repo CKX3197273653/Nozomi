@@ -33,6 +33,21 @@ public final class QcReportFieldExtractor {
 
     private static final String RAW_VALUE = "([^\\s:：,，。;；|]{1,40})";
 
+    /*
+    * OCR(tesseract) 会在每个汉字之间插空格: "报 告 编 号 : R20260818001"。
+    * 而下面 PATTERNS 的标签是硬匹配, 中间不许夹空格 —— 不归一就只能靠 REPORT_NO_FALLBACK 抽到编号,
+    * 其余 4 个字段全部落空(实测: 真接口 missing = 产品名称/产品批次/生产线/检验员)。
+    *
+    * 必须只删【水平空白】[ \t\u00a0], 不能用 \s+ :
+    *   \s+ 会把换行也吃掉 -> "质检报告\n\n报告编号" 粘成一行 -> 值串到下一个标签
+    *   (实测 productName 抽出 "转向节左产品批次")。
+    * 同时保留拉丁词之间的空格("Aston Martin" 不会被粘成 "AstonMartin")。
+    *
+    * 包可见是为了让测试能直接断言这条归一规则本身, 而不是只黑盒猜。
+    * */
+    static final Pattern CJK_GAP =
+            Pattern.compile("(?<=[\\u4e00-\\u9fa5])[ \\t\\u00a0]+(?=[\\u4e00-\\u9fa5])");
+
     private static final String ANY_LABEL = ALIASES.values().stream()
             .flatMap(List::stream)
             .sorted(java.util.Comparator.comparingInt(String::length).reversed())
@@ -57,6 +72,8 @@ public final class QcReportFieldExtractor {
         if (text == null || text.isBlank()) {
             return new Extracted(null, null, null, null, null);
         }
+        // 先做一次 OCR 字间空格归一: 对 PDF/Word/Excel 的文本是幂等空操作, 只对图片 OCR 生效
+        text = CJK_GAP.matcher(text).replaceAll("");
         String reportNo = find(text, "reportNo");
         if (reportNo == null) {
             Matcher m = REPORT_NO_FALLBACK.matcher(text);
