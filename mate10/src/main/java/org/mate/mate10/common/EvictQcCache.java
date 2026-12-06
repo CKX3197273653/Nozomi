@@ -21,7 +21,7 @@ import java.lang.annotation.Target;
  * 因此标在本注解上的 {@code @CacheEvict} 依然生效。</p>
  *
  * <p><b>注意</b>：该注解只在<b>外部调用</b>时生效（Spring AOP 代理机制）。
- * 若某个写方法被同类内部方法调用（如 {@code createFullReport} 内部调用
+ * 若某个写方法被同类内部方法调用（如某个入口方法内部调用
  * {@code this.createReport()}），则必须给<b>入口方法</b>也加上本注解。</p>
  */
 @Target(ElementType.METHOD)

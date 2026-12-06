@@ -2,8 +2,6 @@ package org.mate.mate10.service.qc;
 
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import org.mate.mate10.entity.qc.QcDefect;
-import org.mate.mate10.entity.qc.QcProductionParam;
 import org.mate.mate10.entity.qc.QcReport;
 import org.springframework.cache.annotation.Cacheable;
 
@@ -11,8 +9,6 @@ import java.util.List;
 import java.util.Map;
 
 public interface QcReportService {
-
-    Long createFullReport(QcReport report, List<QcDefect> defects, QcProductionParam qcProductionParam);
 
     //创建报告
     Long createReport(QcReport report);
@@ -47,8 +43,6 @@ public interface QcReportService {
 
     //更新处理状态
     boolean updateStatus(Long id,String status);
-    //更新缺陷设计
-    boolean updateDefectCount(Long id,int defectCount,String severityLevel);
 
     void sendAnalyzeTask(Long reportId,String fileUrl,String fileType,String prompt);
 

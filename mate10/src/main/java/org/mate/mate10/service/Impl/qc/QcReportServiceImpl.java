@@ -10,7 +10,6 @@ import dev.langchain4j.model.chat.response.ChatResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.mate.mate10.common.*;
 import org.mate.mate10.common.qc.QcReportStatus;
-import org.mate.mate10.common.qc.QcSeverityUtil;
 import org.mate.mate10.config.ChatModelFactory;
 import org.mate.mate10.dto.AiAnalysisResult;
 import org.mate.mate10.entity.qc.QcDefect;
@@ -79,28 +78,6 @@ public class QcReportServiceImpl implements QcReportService {
     private QcRootCausePersistenceService rootCausePersistenceService;
     @Autowired
     private QcReportStatusMachine statusMachine;
-
-
-    @Override
-    @Transactional  // 事务：三个操作要么都成功，要么都失败
-    @EvictQcCache
-    public Long createFullReport(QcReport report, List<QcDefect> defects, QcProductionParam param) {
-        //插入报告，拿到 reportId
-        Long reportId = createReport(report);
-        //给每个缺陷设置 reportId，然后批量插入
-        for (QcDefect defect : defects) {
-            defect.setReportId(reportId);
-        }
-        qcDefectService.batchAddDefects(defects);
-        //给生产参数设置 reportId，然后插入
-        param.setReportId(reportId);
-        qcProductionParamService.addParam(param);
-        //更新报告的缺陷数量
-        int defectCount = defects.size();
-        String severityLevel = QcSeverityUtil.from(defects);
-        updateDefectCount(reportId, defectCount, severityLevel);
-        return reportId;
-    }
 
     //读取文件内容
     private String readFileContent(String fileUrl, String fileType) {
@@ -389,16 +366,6 @@ public class QcReportServiceImpl implements QcReportService {
     public boolean updateStatus(Long id, String status) {
         //白名单 + CAS都在状态机里
         return statusMachine.transition(id, status);
-    }
-
-    @Override
-    @EvictQcCache
-    public boolean updateDefectCount(Long id, int defectCount, String severityLevel) {
-        QcReport report = new QcReport();
-        report.setId(id);
-        report.setTotalDefects(defectCount);
-        report.setSeverityLevel(severityLevel);
-        return qcReportMapper.updateById(report) > 0;
     }
 
     //发送Kafka消息（只发消息不写库，因此无需失效缓存）
