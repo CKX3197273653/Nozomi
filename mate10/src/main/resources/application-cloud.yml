@@ -13,3 +13,11 @@ cloud-ai:
 milvus:
   collection-name: rag_documents_2048
   dimension: 2048
+
+# Lucene 关键词索引目录：与向量集合 rag_documents_2048 一一对应
+# 不写则落到 application.yml 的默认 ./data/lucene-index，与 ollama(384) 共用同一目录
+# → 两个维度共用一份关键词索引：同一段文本 uid 相同会互相覆盖，而 Milvus 两侧各存一份
+#   → 关键词召回与向量召回指向不同的知识，比"重复块"更难发现
+app:
+  rag:
+    lucene-dir: ./data/lucene-index-2048

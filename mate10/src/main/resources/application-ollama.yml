@@ -7,3 +7,8 @@ ollama:
 milvus:
   collection-name: rag_documents
   dimension: 384
+
+# Lucene 关键词索引目录：与向量集合 rag_documents（384 维）一一对应
+app:
+  rag:
+    lucene-dir: ./data/lucene-index-384
