@@ -15,8 +15,11 @@ import dev.langchain4j.store.embedding.EmbeddingSearchRequest;
 import dev.langchain4j.store.embedding.EmbeddingStore;
 import dev.langchain4j.store.embedding.filter.MetadataFilterBuilder;
 import lombok.extern.slf4j.Slf4j;
+import org.mate.mate10.common.BizException;
+import org.mate.mate10.common.ResultCode;
 import org.mate.mate10.config.ChatModelFactory;
 import org.mate.mate10.config.RagProperties;
+import org.mate.mate10.dto.rag.NamedText;
 import org.mate.mate10.dto.rag.RetrievalHit;
 import org.mate.mate10.dto.rag.SourceStat;
 import org.mate.mate10.service.RagService;
@@ -102,18 +105,24 @@ public class RagServiceImpl implements RagService {
     }
 
     private void storeDocument(Document document) {
-        List<TextSegment> segments = ragProperties.isUseHeadingSplit()
-                ? splitByHeading(document)
-                : DocumentSplitters.recursive(
-                        ragProperties.getChunkSize(),
-                        ragProperties.getChunkOverlap())
-                .split(document);
+        List<TextSegment> segments = split(document);
         List<Embedding> embeddings = embeddingModel.embedAll(segments).content();
         embeddingStore.addAll(embeddings, segments);
         luceneIndexer.addAll(segments);
         log.info("[RAG] 入库 source={} origin={} 切块={} 原文={} 字",
                 sourceOf(document.metadata()), originOf(document.metadata()),
                 segments.size(), document.text().length());
+    }
+
+    //切块规则只在这里判断一次：「按标题切」还是「按字符递归切」。
+    //storeDocument 与 replaceBuiltinKnowledge 共用它，将来改切块策略只需改这一处。
+    private List<TextSegment> split(Document document) {
+        return ragProperties.isUseHeadingSplit()
+                ? splitByHeading(document)
+                : DocumentSplitters.recursive(
+                        ragProperties.getChunkSize(),
+                        ragProperties.getChunkOverlap())
+                .split(document);
     }
     //按 markdown 二级标题切分,保证一个chunk只讲一个主题   长字段按照字符兜底切分
     private List<TextSegment> splitByHeading(Document document) {
@@ -262,5 +271,40 @@ public class RagServiceImpl implements RagService {
                 .isEqualTo(ORIGIN_BUILTIN));
         luceneIndexer.deleteByOrigin(ORIGIN_BUILTIN);
         log.info("[RAG] 已清除内置知识(origin={}), 上传的知识保留", ORIGIN_BUILTIN);
+    }
+    @Override
+    public int replaceBuiltinKnowledge(List<NamedText> docs) {
+        if (docs == null || docs.isEmpty()) {
+            throw new BizException(ResultCode.BAD_REQUEST,
+                    "内置知识为空，已放弃替换（旧数据保持原样）");
+        }
+
+        //  纯计算阶段：切块 + 向量化，全程不碰库。
+        //    这里是最可能因网络/API 失败的地方，排在清空之前 —— 失败时旧知识一个块都没少。
+        String ingestedAt = LocalDateTime.now().format(TS_FORMAT);
+        List<TextSegment> segments = new ArrayList<>();
+        for (NamedText d : docs) {
+            Metadata metadata = new Metadata();
+            metadata.put(SOURCE_KEY, (d.name() == null || d.name().isBlank()) ? "未命名" : d.name());
+            metadata.put(ORIGIN_KEY, ORIGIN_BUILTIN);
+            metadata.put(INGESTED_AT_KEY, ingestedAt);
+            segments.addAll(split(Document.from(d.text(), metadata)));
+        }
+        if (segments.isEmpty()) {
+            throw new BizException(ResultCode.ERROR,
+                    "切块结果为 0，已放弃替换（旧数据保持原样）");
+        }
+        List<Embedding> embeddings = embeddingModel.embedAll(segments).content();
+
+        // ② 到这里所有外部依赖都已经成功过，旧内置知识始终完好 —— 现在才清
+        clearBuiltinKnowledge();
+
+        // ③ 写入：两库各一次批量调用，不再是 N 篇的循环
+        embeddingStore.addAll(embeddings, segments);
+        luceneIndexer.addAll(segments);
+
+        log.info("[RAG] 内置知识整体替换完成：{} 篇 → {} 块（清空后一次性写入）",
+                docs.size(), segments.size());
+        return docs.size();
     }
 }

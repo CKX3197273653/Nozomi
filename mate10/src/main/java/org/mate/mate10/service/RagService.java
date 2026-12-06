@@ -1,5 +1,6 @@
 package org.mate.mate10.service;
 
+import org.mate.mate10.dto.rag.NamedText;
 import org.mate.mate10.dto.rag.RetrievalHit;
 
 import java.nio.file.Path;
@@ -63,6 +64,8 @@ public interface RagService {
      * 所以第一次切换到这套逻辑时必须先「清空全部」一次，让新数据带上 origin。</p>
      */
     void clearBuiltinKnowledge();
+
+    int replaceBuiltinKnowledge(List<NamedText> docs);
 
     /**
      * 检索并返回结构化命中（正文 + 来源）。

@@ -3,6 +3,7 @@ package org.mate.mate10.controller;
 import lombok.extern.slf4j.Slf4j;
 import org.mate.mate10.dto.eval.EvalReport;
 import org.mate.mate10.dto.eval.EvalTask;
+import org.mate.mate10.dto.rag.NamedText;
 import org.mate.mate10.service.EvalTaskService;
 import org.mate.mate10.service.FileParseService;
 import org.springframework.core.io.Resource;
@@ -22,6 +23,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
 
 @Slf4j
 @RestController
@@ -141,21 +144,22 @@ public class RagController {
     @PostMapping("/init-qc-knowledge")
     public Result<Integer> initQcKnowledge() throws IOException {
 
-        //只删内置,不删上传 —— 这是"点一下初始化,上传的全没了"的修复点。
-        //注意:老数据没有 origin 字段,删不到;切换后第一次要手动「清空全部」一次。
-        ragService.clearBuiltinKnowledge();
-
         Resource[] resources = new PathMatchingResourcePatternResolver()
                 .getResources("classpath:knowledge/*.md");
 
-        int count = 0;
+        // 读文件留在 Controller（Service 不依赖 Spring 的 Resource）。
+        // 读失败发生在这里，此刻旧知识一个块都没动 —— 清空在 Service 里更靠后。
+        List<NamedText> docs = new ArrayList<>();
         for (Resource r : resources) {
-            String text = new String(r.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            ragService.addText(text, r.getFilename(), RagService.ORIGIN_BUILTIN);
-            count++;
+            try (InputStream in = r.getInputStream()) {
+                String text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                docs.add(new NamedText(r.getFilename(), text));
+            }
         }
+
+        int count = ragService.replaceBuiltinKnowledge(docs);
         log.info("[RAG] 重新装载内置知识 {} 篇（上传的知识未改动）", count);
-        return Result.success(count);   // 返回加载了多少篇
+        return Result.success(count);
     }
 
     // 与 /eval/async 共用同一把锁：任一在跑，另一入口立刻 409，不排队

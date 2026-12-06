@@ -71,26 +71,26 @@ public class LuceneIndexer {
         }
         try {
             for (TextSegment seg : segments) {
+                String uid = uidOf(seg);
                 Document doc = new Document();
-                doc.add(new StringField(F_UID, uidOf(seg), Field.Store.YES));
+                doc.add(new StringField(F_UID, uid, Field.Store.YES));
                 doc.add(new TextField(F_TEXT, seg.text(), Field.Store.YES));
-                //没有 source 的老数据不写这个 field：doc.get(F_SOURCE) 返回 null，
-                //展示层降级成"无依据"，不会因为缺字段报错
                 String source = (seg.metadata() == null || !seg.metadata().containsKey(RagService.SOURCE_KEY))
                         ? null
                         : seg.metadata().getString(RagService.SOURCE_KEY);
                 if (source != null && !source.isBlank()) {
                     doc.add(new StoredField(F_SOURCE, source));
                 }
-                //origin 必须是 StringField(indexed) 而不是 StoredField：
-                //后面要按 Term 删内置块,只存不索引的字段 deleteDocuments(Term) 匹配不到
                 String origin = (seg.metadata() == null || !seg.metadata().containsKey(RagService.ORIGIN_KEY))
                         ? null
                         : seg.metadata().getString(RagService.ORIGIN_KEY);
                 if (origin != null && !origin.isBlank()) {
                     doc.add(new StringField(F_ORIGIN, origin, Field.Store.YES));
                 }
-                writer.addDocument(doc);
+                //updateDocument 而不是 addDocument：同一块重复入库只保留一份。
+                //「重新初始化」反复写入相同文本时，add 会堆出重复块；
+                //它也顺带兜住 deleteByOrigin 失败的情况 —— 下次写入直接覆盖，不产生重复。
+                writer.updateDocument(new Term(F_UID, uid), doc);
             }
             writer.commit();
             log.info("[Lucene] 写入 {} 个分块", segments.size());
