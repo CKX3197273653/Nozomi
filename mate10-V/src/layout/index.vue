@@ -53,9 +53,17 @@ function handleLogout() {
   <RainBackground :opacity="0.78" :density="0.9" />
   <!--顶栏-->
   <header class="layout-header">
-    <div class="header-left">
+    <!-- 点标题：开/关侧边栏（与左侧悬停触发条并存，悬停照旧开、离开照旧关） -->
+    <button
+      type="button"
+      class="header-left"
+      title="展开 / 收起导航菜单"
+      aria-label="展开或收起导航菜单"
+      :aria-expanded="sidebarOpen"
+      @click="sidebarOpen = !sidebarOpen"
+    >
       <span class="header-title">智能质检分析平台</span>
-    </div>
+    </button>
     <div class="header-right">
       <!-- 用户信息 + 退出登录 -->
       <div class="user-glass">
@@ -123,6 +131,24 @@ function handleLogout() {
   padding: 0 24px;
   background: rgba(255, 255, 255, 0.03);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+/* .header-left 原来是 <div>，现在是 <button>：不重置默认样式会出现灰底、边框、
+   默认内边距，字体也会被替换成系统 UI 字体 —— 这些全是 <button> 自带的 */
+.header-left {
+  display: flex;
+  align-items: center;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+/* 键盘 Tab 到它时要看得见焦点：button 天生可聚焦，但默认 outline 在深色底上几乎不可见 */
+.header-left:focus-visible {
+  outline: 2px solid rgba(74, 158, 255, 0.65);
+  outline-offset: 4px;
+  border-radius: 8px;
 }
 .header-title {
   font-size: 18px;
