@@ -108,10 +108,21 @@ public class RagServiceImpl implements RagService {
         List<TextSegment> segments = split(document);
         List<Embedding> embeddings = embeddingModel.embedAll(segments).content();
         embeddingStore.addAll(embeddings, segments);
-        luceneIndexer.addAll(segments);
+        writeLucene(segments, "向量库已写入 " + segments.size() + " 块");
         log.info("[RAG] 入库 source={} origin={} 切块={} 原文={} 字",
                 sourceOf(document.metadata()), originOf(document.metadata()),
                 segments.size(), document.text().length());
+    }
+
+    //两库不是事务性的：Milvus 成功、Lucene 失败时，错误信息必须说清「哪一半已经落库」——
+    //否则运维只看到「写入失败」，不知道该不该重建，也不知道现在检索是残缺的
+    private void writeLucene(List<TextSegment> segments, String alreadyInMilvus) {
+        try {
+            luceneIndexer.addAll(segments);
+        } catch (RuntimeException e) {
+            throw new BizException(ResultCode.ERROR,
+                    alreadyInMilvus + "，但关键词索引写入失败 —— 两库不一致，请重新初始化知识库", e);
+        }
     }
 
     //切块规则只在这里判断一次：「按标题切」还是「按字符递归切」。
@@ -261,7 +272,12 @@ public class RagServiceImpl implements RagService {
     @Override
     public void clearKnowledgeBase() {
         embeddingStore.removeAll();
-        luceneIndexer.clear();
+        try {
+            luceneIndexer.clear();
+        } catch (RuntimeException e) {
+            throw new BizException(ResultCode.ERROR,
+                    "向量库已清空，但关键词索引清空失败 —— 检索可能仍命中旧内容，请重试清空", e);
+        }
     }
 
     @Override
@@ -269,7 +285,12 @@ public class RagServiceImpl implements RagService {
         //按 metadata 过滤删除,而不是全清 —— 这就是"重新装载内置不误伤上传"的全部实现
         embeddingStore.removeAll(MetadataFilterBuilder.metadataKey(ORIGIN_KEY)
                 .isEqualTo(ORIGIN_BUILTIN));
-        luceneIndexer.deleteByOrigin(ORIGIN_BUILTIN);
+        try {
+            luceneIndexer.deleteByOrigin(ORIGIN_BUILTIN);
+        } catch (RuntimeException e) {
+            throw new BizException(ResultCode.ERROR,
+                    "向量库已删除内置知识，但关键词索引删除失败 —— 两库不一致，请清空全部后重新初始化", e);
+        }
         log.info("[RAG] 已清除内置知识(origin={}), 上传的知识保留", ORIGIN_BUILTIN);
     }
     @Override
@@ -296,12 +317,12 @@ public class RagServiceImpl implements RagService {
         }
         List<Embedding> embeddings = embeddingModel.embedAll(segments).content();
 
-        // ② 到这里所有外部依赖都已经成功过，旧内置知识始终完好 —— 现在才清
+        //  到这里所有外部依赖都已经成功过，旧内置知识始终完好 —— 现在才清
         clearBuiltinKnowledge();
 
-        // ③ 写入：两库各一次批量调用，不再是 N 篇的循环
+        //  写入：两库各一次批量调用，不再是 N 篇的循环
         embeddingStore.addAll(embeddings, segments);
-        luceneIndexer.addAll(segments);
+        writeLucene(segments, "向量库已写入 " + segments.size() + " 块");
 
         log.info("[RAG] 内置知识整体替换完成：{} 篇 → {} 块（清空后一次性写入）",
                 docs.size(), segments.size());
