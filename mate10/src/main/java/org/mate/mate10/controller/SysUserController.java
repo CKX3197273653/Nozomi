@@ -1,5 +1,6 @@
 package org.mate.mate10.controller;
 
+import io.jsonwebtoken.Claims;
 import lombok.extern.slf4j.Slf4j;
 import org.mate.mate10.common.BizException;
 import org.mate.mate10.common.CurrentUserProvider;
@@ -11,14 +12,17 @@ import org.mate.mate10.service.SysUserService;
 import org.mate.mate10.util.JwtUtil;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 import org.mate.mate10.dto.RegisterRequest;
 
+import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @RestController
@@ -29,6 +33,7 @@ public class SysUserController {
     @Autowired
     private CurrentUserProvider currentUser;
     private final JwtUtil jwtUtil;
+    private final RedisTemplate<String, Object> redisTemplate;
 
     //注册开关：默认 false —— 生产不配这个键就等于关闭；dev 在 application-dev.yml 显式打开。
     //之前这个键只在 SecurityConfig 里被注入、从未被读取，是个「看着有锁其实没锁」的死开关。
@@ -36,9 +41,11 @@ public class SysUserController {
     private boolean allowRegister;
 
 
-    public SysUserController(SysUserService sysUserService, JwtUtil jwtUtil) {
+    public SysUserController(SysUserService sysUserService, JwtUtil jwtUtil,
+                             RedisTemplate<String, Object> redisTemplate) {
         this.sysUserService = sysUserService;
         this.jwtUtil = jwtUtil;
+        this.redisTemplate = redisTemplate;
     }
 
     @PostMapping("/login")
@@ -84,6 +91,36 @@ public class SysUserController {
 
         sysUserService.registerByRoster(user, req.getEmpNo());
         return Result.success("注册成功");
+    }
+
+    /**
+     * 服务端登出：把当前 token 的 jti 写入 Redis 黑名单，TTL = token 剩余有效期。
+     * <p>前端仍会删本地 token；这里解决的是「token 被截图/泄漏后依然能用到 7 天」。
+     * <p><b>幂等</b>：没带 token、token 已过期、解析失败 → 一律返回成功。
+     * 登出不该失败 —— 否则前端会吃到 401 触发「登录已过期」提示 + 重复跳转。
+     */
+    @PostMapping("/logout")
+    public Result<?> logout(@RequestHeader(value = "Authorization", required = false) String header) {
+        if (header == null || !header.startsWith("Bearer ")) {
+            return Result.success("已登出");
+        }
+        try {
+            Claims claims = jwtUtil.parseToken(header.substring(7));
+            String jti = claims.getId();
+            Date exp = claims.getExpiration();
+            if (jti != null && !jti.isBlank() && exp != null) {
+                long ttl = exp.getTime() - System.currentTimeMillis();
+                if (ttl > 0) {
+                    redisTemplate.opsForValue()
+                            .set("logout:jti:" + jti, "1", ttl, TimeUnit.MILLISECONDS);
+                    log.info("[Logout] 已拉黑 jti={}（剩余 {} 分钟）", jti, ttl / 60000);
+                }
+            }
+        } catch (Exception e) {
+            //token 已过期 / 签名不对 → 本来就用不了，登出照样算成功
+            log.info("[Logout] token 无法解析，按已失效处理: {}", e.getMessage());
+        }
+        return Result.success("已登出");
     }
 
     @PreAuthorize("hasRole('ADMIN')")

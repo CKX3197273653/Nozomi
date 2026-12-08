@@ -28,6 +28,8 @@ public class JwtUtil {
     public String generateToken(Map<String, Object> claims) {
         return Jwts.builder()
                 .setClaims(claims)
+                // jti：每个 token 的唯一 id，服务端登出时按它写黑名单（Redis）
+                .setId(java.util.UUID.randomUUID().toString())
                 .setExpiration(new Date(System.currentTimeMillis() + EXPIRATION))
                 .signWith(getSigningKey())
                 .compact();

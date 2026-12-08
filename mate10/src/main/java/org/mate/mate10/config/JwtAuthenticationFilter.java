@@ -10,6 +10,7 @@ import org.mate.mate10.common.UserCache;
 import org.mate.mate10.entity.SysUser;
 import org.mate.mate10.mapper.SysUserMapper;
 import org.mate.mate10.util.JwtUtil;
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -31,11 +32,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 //    //过期时间戳
 //    private final Map<Long, Object[]> userCache = new ConcurrentHashMap<>();
     private final UserCache userCache;
+    private final RedisTemplate<String, Object> redisTemplate;
 
-    public JwtAuthenticationFilter(JwtUtil jwtUtil, SysUserMapper sysUserMapper, org.mate.mate10.common.UserCache userCache) {
+    public JwtAuthenticationFilter(JwtUtil jwtUtil, SysUserMapper sysUserMapper,
+                                   org.mate.mate10.common.UserCache userCache,
+                                   RedisTemplate<String, Object> redisTemplate) {
         this.userCache = userCache;
         this.jwtUtil = jwtUtil;
         this.sysUserMapper = sysUserMapper;
+        this.redisTemplate = redisTemplate;
     }
 
     private SysUser loadUserById(Long userId) {
@@ -44,6 +49,24 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     }
     private SysUser loadUserByUsername(String username) {
         return sysUserMapper.selectByUsernameOrEmail(username);
+    }
+
+    /**
+     * 服务端登出黑名单：登出时把 token 的 jti 写进 Redis，TTL = 剩余有效期。
+     * <p>Redis 故障时 **fail-open**（按未登出处理）：可用性优先 ——
+     * 否则一次 Redis 抖动就等于把全部在线用户踢下线。
+     */
+    private boolean isLoggedOut(String jti) {
+        if (jti == null || jti.isBlank()) {
+            // 加 jti 之前签发的 token：无从判定，按未登出处理（7 天内自然过期）
+            return false;
+        }
+        try {
+            return Boolean.TRUE.equals(redisTemplate.hasKey("logout:jti:" + jti));
+        } catch (Exception e) {
+            log.warn("[JWT] 登出黑名单查询失败，按未登出处理: {}", e.getMessage());
+            return false;
+        }
     }
 
 
@@ -63,6 +86,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             try {
                 // 解析并验证 token
                 Claims claims = jwtUtil.parseToken(token);
+
+                // 服务端登出过 → 立即失效（放在查库之前：黑名单命中就不必再查用户）
+                if (isLoggedOut(claims.getId())) {
+                    log.info("[JWT] token 已登出 jti={}", claims.getId());
+                    SecurityContextHolder.clearContext();
+                    filterChain.doFilter(request, response);
+                    return;
+                }
 
                 String username = claims.get("username", String.class);
                 Object uid = claims.get("userId");

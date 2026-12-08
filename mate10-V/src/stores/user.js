@@ -29,6 +29,16 @@ export const useUserStore = defineStore('user',()=>{
     }
 
     function logout() {
+        //先通知服务端把当前 token 的 jti 拉黑（fire-and-forget），再清本地。
+        //必须放在清 token 之前 —— 请求头要从 localStorage 取 token。
+        //用原生 fetch 而不是 axios：登出不该弹任何错误提示，也不该触发拦截器的 401 跳转。
+        const t = localStorage.getItem('token')
+        if (t) {
+            fetch('/blocker/user/logout', {
+                method: 'POST',
+                headers: { Authorization: 'Bearer ' + t }
+            }).catch(() => {})
+        }
         user.value = null
         token.value = null
         localStorage.removeItem('token')

@@ -4,6 +4,7 @@ import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -32,6 +33,10 @@ public class SecurityConfig {
         http
                 // 关闭 CSRF（前后端分离 + JWT 无状态，不需要）
                 .csrf(csrf -> csrf.disable())
+                // 启用 CORS：配置由 CorsConfig#corsConfigurationSource 提供。
+                // 少了这一行，预检 OPTIONS 会先被 anyRequest().authenticated() 拦成 401
+                // → 跨域请求永远到不了 MVC 层，CorsConfig 等于形同虚设（死配置）。
+                .cors(Customizer.withDefaults())
                 // 无状态会话（JWT 不需要 Session）
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -40,7 +45,9 @@ public class SecurityConfig {
                         //异步/错误派发不会再重复授权
                         .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                         // 放行：登录、注册、Swagger
-                        .requestMatchers("/blocker/user/login", "/blocker/user/register").permitAll()
+                        // logout 也放行：登出必须【幂等】—— token 已过期时也要能"登出"（返回 200），
+                        // 否则前端会吃到 401 触发"登录已过期"提示 + 跳转，产生噪音
+                        .requestMatchers("/blocker/user/login", "/blocker/user/register", "/blocker/user/logout").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/prometheus").permitAll()
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll()                        // 其他全部需要认证
                         .anyRequest().authenticated()

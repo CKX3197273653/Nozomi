@@ -49,6 +49,10 @@ app:
   # 注册开关。默认 false（生产不配这个键 = 注册自动关闭）；dev 显式打开以便注册联调。
   security:
     allow-register: true
+  # CORS 白名单（逗号分隔，支持通配）。留空 = 不放开任何跨域来源（同源请求不受影响）。
+  # 仅 dev 这样宽松：生产同源部署根本用不到 CORS；真要跨域，请在 application-prod.yml 填正式域名。
+  cors:
+    allowed-origin-patterns: "http://localhost:5173,http://192.168.*.*:5173,http://10.*.*.*:5173"
   rag:
     rerank:
       #默认关: 本机没有 rerank 模型文件时, enabled=true 会让 CrossEncoderReranker 构造即抛 → 启动失败

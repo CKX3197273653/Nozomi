@@ -34,13 +34,17 @@ tesseract:
 app:
   error:
     detail: false
+  # CORS：同源部署（Nginx 反代）用不到，留空 = 不放开任何跨域来源（安全默认）。
+  # 若前端独立域名部署，填正式域名（逗号分隔，不支持通配），例如 https://qc.example.com
+  cors:
+    allowed-origin-patterns: ""
 
 logging:
   level:
     root: warn
     org.mate.mate10: INFO
 
-  management:
-    endpoint:
-      health:
-        show-details: when-authorized
+management:
+  endpoint:
+    health:
+      show-details: when-authorized
