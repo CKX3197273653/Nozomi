@@ -151,6 +151,9 @@ public class RagServiceImpl implements RagService {
         for (String s : sections) {
             String t = s.strip();
             if (t.isEmpty()) continue;
+            //H1 后面直接跟 "## " 时，正则会切出一段"只有标题行"的伪节（实测 11 字符、零正文）。
+            //标题已由 title 拼进后面每一节，删它不丢信息；留着只会白占一个 topK 名额
+            if (t.indexOf('\n') < 0) continue;
 
             String context = (t.startsWith("# ") || title.isEmpty())
                     ? t
