@@ -77,7 +77,7 @@ const router = createRouter({
 })
 router.beforeEach((to) => {
   const token = localStorage.getItem('token')
-  //一登陆再访问登录页 -> 首页
+  // 已登录再访问登录页 -> 首页
   if (to.path === '/login') {
     return token ? '/' : true
   }

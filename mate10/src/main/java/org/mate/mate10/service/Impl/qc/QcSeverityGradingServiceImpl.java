@@ -40,7 +40,7 @@ public class QcSeverityGradingServiceImpl implements QcSeverityGradingService {
     private final QcSeverityLogMapper qcSeverityLogMapper;
     private final QcSeveritySnapshotFactory snapshotFactory;
 
-    //compute产物,只说这次因该是什么,不回答写没写
+    // compute 产物：只说这次应该是什么，不回答写没写
     private record Computed(QcReport report, QcSeverityRules.Verdict verdict, String oldFinal,
                             String newFinal, boolean overridden, String snapshot, int defectCount) {
         boolean changed() {

@@ -60,7 +60,7 @@ public class ChatController {
 
     @PostMapping("/ai/chat")
     public Result<Chat> createChat(@RequestBody Chat chat) {
-        //会话归属一律登陆态,忽略body里的userId
+        // 会话归属一律以登录态为准，忽略 body 里的 userId
         Long userId = currentUser.userIdOrNull();
         if (userId == null) {
             throw new BizException(ResultCode.UNAUTHORIZED, "未登录");
