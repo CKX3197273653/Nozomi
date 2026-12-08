@@ -9,7 +9,6 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
@@ -20,8 +19,8 @@ public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
 
-    @Value("${app.security.allow-register:false}")
-    private boolean allowRegister;
+    // 注册开关已移到 SysUserController：那里能给出「注册未开放」这种能指路的文案，
+    // 而这里只能用 denyAll() 得到笼统的「没有权限」。同一个开关不留两个 owner。
 
     // 构造注入过滤器
     public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter) {

@@ -46,6 +46,9 @@ mybatis-plus:
 app:
   error:
     detail: true
+  # 注册开关。默认 false（生产不配这个键 = 注册自动关闭）；dev 显式打开以便注册联调。
+  security:
+    allow-register: true
   rag:
     rerank:
       #默认关: 本机没有 rerank 模型文件时, enabled=true 会让 CrossEncoderReranker 构造即抛 → 启动失败

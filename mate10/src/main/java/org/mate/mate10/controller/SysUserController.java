@@ -10,6 +10,7 @@ import org.mate.mate10.entity.SysUser;
 import org.mate.mate10.service.SysUserService;
 import org.mate.mate10.util.JwtUtil;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.util.StringUtils;
@@ -28,6 +29,11 @@ public class SysUserController {
     @Autowired
     private CurrentUserProvider currentUser;
     private final JwtUtil jwtUtil;
+
+    //注册开关：默认 false —— 生产不配这个键就等于关闭；dev 在 application-dev.yml 显式打开。
+    //之前这个键只在 SecurityConfig 里被注入、从未被读取，是个「看着有锁其实没锁」的死开关。
+    @Value("${app.security.allow-register:false}")
+    private boolean allowRegister;
 
 
     public SysUserController(SysUserService sysUserService, JwtUtil jwtUtil) {
@@ -65,6 +71,10 @@ public class SysUserController {
 
     @PostMapping("/register")
     public Result<?> register(@RequestBody RegisterRequest req) {
+        //开关真正生效：默认 false = 生产自动关闭；dev 在 yml 里显式开
+        if (!allowRegister) {
+            throw new BizException(ResultCode.FORBIDDEN, "注册未开放，请联系管理员");
+        }
         SysUser user = new SysUser();
         user.setUsername(req.getUsername());
         user.setPassword(req.getPassword());
