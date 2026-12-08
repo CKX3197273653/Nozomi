@@ -49,6 +49,13 @@ app:
   # 注册开关。默认 false（生产不配这个键 = 注册自动关闭）；dev 显式打开以便注册联调。
   security:
     allow-register: true
+    # 登录节流（B2）：同一账号连续失败 N 次锁定 M 分钟；同一 IP 每分钟最多 N 次登录请求。
+    # 放配置里是为了调松紧不用改代码、不用重新编译。
+    login:
+      account-max-failures: 5
+      account-lock-minutes: 15
+      ip-limit-per-minute: 20
+      enum-ip-limit-per-minute: 30
   # CORS 白名单（逗号分隔，支持通配）。留空 = 不放开任何跨域来源（同源请求不受影响）。
   # 仅 dev 这样宽松：生产同源部署根本用不到 CORS；真要跨域，请在 application-prod.yml 填正式域名。
   cors:

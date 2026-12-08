@@ -71,6 +71,20 @@ SysUserServiceImpl(SysUserMapper sysUserMapper,PasswordEncoder passwordEncoder, 
         return lambdaQuery().eq(SysUser::getUsername, username.trim()).one();
     }
 
+    /**
+     * 按用户名或邮箱查（与登录同一套匹配规则）。
+     *
+     * <p>只给登录节流算桶 key 用：拿到 userId 之后，用户名 / 邮箱 / 大小写
+     * 都会归到同一个计数桶，避免"两边各打 5 次 = 10 次"的翻倍绕过。
+     */
+    @Override
+    public SysUser getByLogin(String usernameOrEmail) {
+        if (!StringUtils.hasText(usernameOrEmail)) {
+            return null;
+        }
+        return sysUserMapper.selectByUsernameOrEmail(usernameOrEmail.trim());
+    }
+
     // 按工号查：uk_user_emp_no 唯一；未走名册注册的账号该列为 NULL
     @Override
     public SysUser getByEmpNo(String empNo) {

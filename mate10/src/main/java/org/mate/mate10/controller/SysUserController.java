@@ -1,9 +1,12 @@
 package org.mate.mate10.controller;
 
 import io.jsonwebtoken.Claims;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.mate.mate10.common.BizException;
+import org.mate.mate10.common.ClientIp;
 import org.mate.mate10.common.CurrentUserProvider;
+import org.mate.mate10.common.LoginThrottle;
 import org.mate.mate10.common.PasswordPolicy;
 import org.mate.mate10.common.Result;
 import org.mate.mate10.common.ResultCode;
@@ -34,6 +37,7 @@ public class SysUserController {
     private CurrentUserProvider currentUser;
     private final JwtUtil jwtUtil;
     private final RedisTemplate<String, Object> redisTemplate;
+    private final LoginThrottle loginThrottle;
 
     //注册开关：默认 false —— 生产不配这个键就等于关闭；dev 在 application-dev.yml 显式打开。
     //之前这个键只在 SecurityConfig 里被注入、从未被读取，是个「看着有锁其实没锁」的死开关。
@@ -42,24 +46,37 @@ public class SysUserController {
 
 
     public SysUserController(SysUserService sysUserService, JwtUtil jwtUtil,
-                             RedisTemplate<String, Object> redisTemplate) {
+                             RedisTemplate<String, Object> redisTemplate,
+                             LoginThrottle loginThrottle) {
         this.sysUserService = sysUserService;
         this.jwtUtil = jwtUtil;
         this.redisTemplate = redisTemplate;
+        this.loginThrottle = loginThrottle;
     }
 
     @PostMapping("/login")
     public Result<?> login(
             @RequestParam String username,
-            @RequestParam String password
+            @RequestParam String password,
+            HttpServletRequest request
     ) {
         if (!StringUtils.hasText(username) || !StringUtils.hasText(password)) {
             throw new BizException(ResultCode.BAD_REQUEST, "用户名/邮箱和密码不能空");
         }
+        //① IP 维度【先】判：分布式爆破会不断换用户名，只有这一层拦得住
+        loginThrottle.checkLoginIp(ClientIp.of(request));
+        //② 账号维度：key 按 userId 归一（用户名/邮箱/大小写同一桶），
+        //   锁定期间不比对密码直接拒 —— 否则"锁"只剩提示意义
+        String accountKey = loginThrottle.accountKey(sysUserService.getByLogin(username), username);
+        loginThrottle.assertAccountNotLocked(accountKey);
+
         SysUser user = sysUserService.login(username, password);
         if (user == null) {
+            loginThrottle.onLoginFailure(accountKey);
             throw new BizException(ResultCode.UNAUTHORIZED, "用户名/邮箱,密码错误或用户被禁用");
         }
+        //③ 成功即清零：否则"手抖 4 次 → 隔天成功 → 再抖 1 次就被锁"的累积陷阱没人能理解
+        loginThrottle.onLoginSuccess(accountKey);
 
         Map<String, Object> claims = new HashMap<>();
         claims.put("userId", user.getId());
@@ -140,7 +157,9 @@ public class SysUserController {
 
     //改名字
     @GetMapping("/check-username")
-    public Result<Boolean> checkUsername(@RequestParam String username) {
+    public Result<Boolean> checkUsername(@RequestParam String username, HttpServletRequest request) {
+        //permitAll 的查询接口可被用来批量枚举用户名 → 按 IP 限速
+        loginThrottle.checkEnumIp(ClientIp.of(request));
         boolean exists = sysUserService.existsByUsername(username);
         return Result.success(exists);
     }

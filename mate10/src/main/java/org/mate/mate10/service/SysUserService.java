@@ -9,6 +9,9 @@ public interface SysUserService extends IService<SysUser> {
     // 按"人能说出来的标识"查用户：管理接口不该要求调用方知道数据库主键
     SysUser getByUsername(String username);
 
+    // 按用户名【或邮箱】查：登录节流要用它把"同一账号的多种写法"归一到一个桶
+    SysUser getByLogin(String usernameOrEmail);
+
     SysUser getByEmpNo(String empNo);
 
     // 新增/更新用户：失败用异常表达（400 参数 / 404 不存在 / 409 冲突），

@@ -34,6 +34,15 @@ tesseract:
 app:
   error:
     detail: false
+  # 登录节流（B2）默认用代码里的值：账号连续失败 5 次锁 15 分钟、
+  # 同一 IP 每分钟最多 20 次登录请求、check-username 30 次/分钟。
+  # 需要调松紧时在下面加（不必改代码）：
+  #   security:
+  #     login:
+  #       account-max-failures: 5
+  #       account-lock-minutes: 15
+  #       ip-limit-per-minute: 20
+  #       enum-ip-limit-per-minute: 30
   # CORS：同源部署（Nginx 反代）用不到，留空 = 不放开任何跨域来源（安全默认）。
   # 若前端独立域名部署，填正式域名（逗号分隔，不支持通配），例如 https://qc.example.com
   cors:
