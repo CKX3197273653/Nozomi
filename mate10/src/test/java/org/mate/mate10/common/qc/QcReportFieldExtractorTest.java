@@ -160,4 +160,40 @@ class QcReportFieldExtractorTest {
 
         assertTrue(normalized.contains("Aston Martin"), "实际归一结果=[" + normalized + "]");
     }
+
+    /* ==================== Word 表格：单元格用 TAB 分隔 ====================
+     * POI 的 XWPFWordExtractor 读表格时把单元格用 \t 连起来（实测 1796806305725.docx）：
+     *     产品名称<TAB>转向节（左）<LF>生产线<TAB>悬挂产线
+     * 值也是汉字时，若归一化连 \t 一起删，会粘成 "产品名称转向节（左）"，
+     * 正则的 [\s:：]+ 落空 -> 产品名称/生产线 双双抽不到
+     * （产品批次/质检员 因值是拉丁字母得以幸存，真接口实测 识别=3项）。 */
+
+    /** 正例：Word 表格（标签与值是相邻单元格，TAB 分隔）五字段都要抽到 */
+    @Test
+    void 正例_Word表格用TAB分隔也能抽到() {
+        QcReportFieldExtractor.Extracted e = QcReportFieldExtractor.extract(
+                "产品质量检验报告\n"
+                        + "报告编号：R20261018001\n"
+                        + "产品名称\t转向节（左）\n"
+                        + "产品批次\tSY-20261018-A\n"
+                        + "生产线\t悬挂产线\n"
+                        + "质检员\ttest001\n");
+
+        assertEquals("R20261018001", e.reportNo());
+        assertEquals("转向节（左）", e.productName(), "汉字标签+汉字值之间的 TAB 必须当分隔符");
+        assertEquals("SY-20261018-A", e.productBatch());
+        assertEquals("悬挂产线", e.productionLine());
+        assertEquals("test001", e.inspector());
+        assertTrue(e.missing().isEmpty(), "五字段都该抽到, 实际 missing=" + e.missing());
+    }
+
+    /** 反例守卫：归一化不许吃掉 TAB（它是表格的结构分隔符） */
+    @Test
+    void 反例_归一不能吃掉TAB() {
+        String normalized = QcReportFieldExtractor.CJK_GAP
+                .matcher("产品名称\t转向节").replaceAll("");
+
+        assertTrue(normalized.contains("\t"),
+                "TAB 必须保留, 实际归一结果=[" + normalized + "]");
+    }
 }

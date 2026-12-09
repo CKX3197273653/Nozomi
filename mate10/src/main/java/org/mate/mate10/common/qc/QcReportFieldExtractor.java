@@ -38,15 +38,20 @@ public final class QcReportFieldExtractor {
     * 而下面 PATTERNS 的标签是硬匹配, 中间不许夹空格 —— 不归一就只能靠 REPORT_NO_FALLBACK 抽到编号,
     * 其余 4 个字段全部落空(实测: 真接口 missing = 产品名称/产品批次/生产线/检验员)。
     *
-    * 必须只删【水平空白】[ \t\u00a0], 不能用 \s+ :
+    * 只删【汉字之间的 空格/不间断空格】, 绝不动 TAB —— 也不能用 \s+ :
     *   \s+ 会把换行也吃掉 -> "质检报告\n\n报告编号" 粘成一行 -> 值串到下一个标签
     *   (实测 productName 抽出 "转向节左产品批次")。
+    *   把 \t 纳入字符类则会吃掉 Word 表格的单元格分隔符:
+    *   POI 的 XWPFWordExtractor 读表格输出 "产品名称<TAB>转向节（左）",
+    *   汉字标签与汉字值之间那个 \t 一旦被删 -> 粘成 "产品名称转向节（左）"
+    *   -> 正则的 [\s:：]+ 落空 -> 产品名称/生产线 双双抽不到
+    *   (真接口实测: 识别=3项 未识别=[产品名称, 生产线]; 产品批次/质检员 因值是拉丁字母幸存)
     * 同时保留拉丁词之间的空格("Aston Martin" 不会被粘成 "AstonMartin")。
     *
     * 包可见是为了让测试能直接断言这条归一规则本身, 而不是只黑盒猜。
     * */
     static final Pattern CJK_GAP =
-            Pattern.compile("(?<=[\\u4e00-\\u9fa5])[ \\t\\u00a0]+(?=[\\u4e00-\\u9fa5])");
+            Pattern.compile("(?<=[\\u4e00-\\u9fa5])[ \\u00a0]+(?=[\\u4e00-\\u9fa5])");
 
     private static final String ANY_LABEL = ALIASES.values().stream()
             .flatMap(List::stream)
