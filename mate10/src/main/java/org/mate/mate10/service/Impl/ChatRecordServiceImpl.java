@@ -52,13 +52,25 @@ public class ChatRecordServiceImpl implements ChatRecordService {
     @Override
     public void sendChatRecordToKafka(Long chatId, Long userId, String question, String answer) {
         try {
-        Map<String,Object> msgMap = new HashMap<>();
-        msgMap.put("chatId",chatId);
-        msgMap.put("userId",userId);
-        msgMap.put("question",question);
-        msgMap.put("answer",answer);
+            Map<String,Object> msgMap = new HashMap<>();
+            msgMap.put("chatId",chatId);
+            msgMap.put("userId",userId);
+            msgMap.put("question",question);
+            msgMap.put("answer",answer);
             String json = objectMapper.writeValueAsString(msgMap);
-            kafkaTemplate.send("chat-topic",json);
+
+            // key 用 chatId：同一会话的消息恒定落同一分区 → 分区内有序
+            // （原来 send(topic, json) 无 key，sticky/轮询分摊，扩分区后会丢顺序）
+            kafkaTemplate.send("chat-topic", String.valueOf(chatId), json)
+                    .whenComplete((r, ex) -> {
+                        if (ex == null && r != null) {
+                            log.info("Kafka消息发送成功 chatId={} partition={} offset={}",
+                                    chatId, r.getRecordMetadata().partition(),
+                                    r.getRecordMetadata().offset());
+                        } else {
+                            log.error("Kafka消息发送失败 chatId={}", chatId, ex);
+                        }
+                    });
         } catch (JsonProcessingException e) {
             throw new RuntimeException(e);
         }
