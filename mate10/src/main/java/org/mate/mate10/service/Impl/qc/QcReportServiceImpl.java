@@ -380,9 +380,18 @@ public class QcReportServiceImpl implements QcReportService {
 
             String json = objectMapper.writeValueAsString(msgMap);
 
-            kafkaTemplate.send("qc-report-topic", json);
-
-            log.info("Kafka消息发送成功,reportId:" + reportId);
+            // key 用 reportId：同一报告的消息恒定落同一分区 → 分区内有序
+            // （原来 send(topic, json) 无 key，sticky/轮询分摊，扩分区后会丢顺序）
+            kafkaTemplate.send("qc-report-topic", String.valueOf(reportId), json)
+                    .whenComplete((r, ex) -> {
+                        if (ex == null && r != null) {
+                            log.info("Kafka消息发送成功 reportId={} partition={} offset={}",
+                                    reportId, r.getRecordMetadata().partition(),
+                                    r.getRecordMetadata().offset());
+                        } else {
+                            log.error("Kafka消息发送失败 reportId={}", reportId, ex);
+                        }
+                    });
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             throw new RuntimeException("Kafka序列化失败", e);
         }
