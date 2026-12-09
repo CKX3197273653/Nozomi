@@ -249,8 +249,19 @@ public class QcReportController {
         data.put("missing", extracted.missing());
         data.put("textLength", text == null ? 0 : text.length());
         data.put("textPreview", preview(text, 200));
-        log.info("[Preview] 文件类型={} 正文={}字 识别={}项 未识别={}",
-                fileType, data.get("textLength"), extracted.recognized().size(), extracted.missing());
+
+        // 编号冲突预检: uk_report_no 不含 deleted 过滤 -> 归档行也占着编号
+        // (@TableLogic 会把 selectByReportNo 的归档行滤掉, 所以必须再查一次 selectArchivedByReportNo)
+        String recognizedNo = extracted.reportNo();
+        boolean reportNoExists = false;
+        if (recognizedNo != null) {
+            reportNoExists = qcReportService.getByReportNo(recognizedNo) != null
+                    || qcReportService.getArchivedByReportNo(recognizedNo) != null;
+        }
+        data.put("reportNoExists", reportNoExists);
+        log.info("[Preview] 文件类型={} 正文={}字 识别={}项 未识别={} 编号={} 已存在={}",
+                fileType, data.get("textLength"), extracted.recognized().size(), extracted.missing(),
+                recognizedNo, reportNoExists);
         return Result.success(data);
     }
 

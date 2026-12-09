@@ -204,6 +204,16 @@ const handleFileChange = (file) => {
   uploadFile.value = file.raw
 }
 
+// 编号冲突提示：编号来自文档，与「是否覆盖」无关，两条分支都要提醒
+const warnReportNoConflict = async (reportNo) => {
+  await ElMessageBox.alert(
+      `报告编号 <b>${escapeHtml(reportNo || '')}</b> 在系统中已存在（可能被归档报告占用），` +
+      `直接提交会返回「报告编号已存在」。<br>请改成新编号后再提交。`,
+      '编号冲突',
+      { dangerouslyUseHTMLString: true, type: 'error', confirmButtonText: '我知道了' }
+  )
+}
+
 // 从文件识别并回填：只覆盖识别到的字段，覆盖前把差异摆给用户看
 const handleParseFill = async () => {
   if (!uploadFile.value) {
@@ -235,6 +245,10 @@ const handleParseFill = async () => {
 
     if (changes.length === 0) {
       ElMessage.info(`识别到 ${Object.keys(fields).length} 项，与当前填写一致，无需覆盖`)
+      // 没差异也要提醒编号冲突：字段本来就填的是这个已存在的编号
+      if (data.reportNoExists) {
+        await warnReportNoConflict(fields.reportNo || uploadForm.reportNo)
+      }
       return
     }
 
@@ -251,6 +265,10 @@ const handleParseFill = async () => {
     )
     changes.forEach(c => { uploadForm[c.key] = c.to })
     ElMessage.success(`已回填 ${changes.length} 项`)
+    // 回填完成后再提醒编号冲突：让用户先看到字段已填好，再决定改编号
+    if (data.reportNoExists) {
+      await warnReportNoConflict(fields.reportNo || uploadForm.reportNo)
+    }
   } catch (error) {
     if (error === 'cancel' || error === 'close') return   // 用户选了"不覆盖"，不是错误
     console.error('识别失败:', error)
