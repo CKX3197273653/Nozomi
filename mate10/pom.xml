@@ -362,6 +362,16 @@
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
             </plugin>
+            <!-- 测试 fork 出的 JVM 默认继承平台编码（JDK17 中文 Windows = GBK），
+                 而 spring.mandatory-file-encoding=UTF-8 会在 environmentPrepared 阶段直接抛错。
+                 IDEA 自带 -Dfile.encoding=UTF-8，命令行不带 —— 这里补齐，保证两边一致。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <argLine>-Dfile.encoding=UTF-8</argLine>
+                </configuration>
+            </plugin>
         </plugins>
     </build>
 
