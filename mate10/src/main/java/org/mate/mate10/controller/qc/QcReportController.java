@@ -204,6 +204,37 @@ public class QcReportController {
         }
     }
 
+    /**
+     * 重发分析任务 —— 救活"卡住"的报告。
+     *
+     * <p>【为什么需要它】sendAnalyzeTask 原来只有 uploadReport 一个调用点：
+     * 报告上传后若分析失败（进 DLT 或异常中断），状态永久停在 PENDING，
+     * 界面没有任何重试入口，只能重新上传一份新文件。
+     *
+     * <p>【为什么不用 DLT 重投代替】重投只能救"消息还在死信里"的情况，
+     * 而且同一原因（报告不存在/文件丢失）重投一百次还是失败；
+     * 这个接口不依赖死信是否存在，覆盖面更大。
+     */
+    @PostMapping("/{id}/reanalyze")
+    public Result<Void> reanalyze(@PathVariable Long id) {
+        //getById 带 @TableLogic 过滤 -> 已归档的报告查不到，正好符合"归档的不再分析"
+        QcReport report = qcReportService.getById(id);
+        if (report == null) {
+            throw new BizException(ResultCode.NOT_FOUND, "报告不存在或已归档: " + id);
+        }
+        //手工录入的报告没有原始文件，重发也只会失败 -> 提前拦掉，别浪费一次重试
+        if (report.getFileUrl() == null || report.getFileUrl().isBlank()) {
+            throw new BizException(ResultCode.BAD_REQUEST, "该报告没有原始文件，无法重新分析");
+        }
+        //分析中的不重发，避免同一报告被并发分析两遍
+        if ("PROCESSING".equals(report.getStatus())) {
+            throw new BizException(ResultCode.CONFLICT, "该报告正在分析中，请稍后");
+        }
+        qcReportService.sendAnalyzeTask(id, report.getFileUrl(), report.getFileType(), null);
+        log.info("[Reanalyze] 已重发分析任务 reportId={} 原状态={}", id, report.getStatus());
+        return Result.success();
+    }
+
     //从文件识别头部字段: 同步解析、只读不写(临时文件用完即删)
     @PostMapping("/parse-preview")
     public Result<Map<String, Object>> parsePreview(@RequestParam("file") MultipartFile file) {
