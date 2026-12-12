@@ -27,6 +27,9 @@ public interface QcDefectService {
     //严重程度统计
     List<Map<String, Object>> countBySeverity();
 
+    //F2-1 相似报告: 未归档报告的「报告ID -> 缺陷类型」分布
+    List<Map<String, Object>> getTypeDistribution();
+
     //人工确认缺陷
     boolean confirmDefect(Long id);
     //3D可视化数据

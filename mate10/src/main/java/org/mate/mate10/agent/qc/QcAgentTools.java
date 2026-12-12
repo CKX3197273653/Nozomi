@@ -3,17 +3,25 @@ package org.mate.mate10.agent.qc;
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
 import lombok.extern.slf4j.Slf4j;
+import org.mate.mate10.document.ReportMemoryDocument;
 import org.mate.mate10.entity.qc.QcDefect;
 import org.mate.mate10.entity.qc.QcProductionParam;
 import org.mate.mate10.entity.qc.QcReport;
 import org.mate.mate10.service.RagService;
+import org.mate.mate10.service.ReportMemoryService;
 import org.mate.mate10.service.qc.QcDefectService;
 import org.mate.mate10.service.qc.QcProductionParamService;
 import org.mate.mate10.service.qc.QcReportService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -24,16 +32,25 @@ public class QcAgentTools {
     private final QcDefectService defectService;
     private final QcProductionParamService paramService;
     private final RagService ragService;
+    private final ReportMemoryService reportMemoryService;
+
+    //相似度阈值外置(application.yml: app.rag.similar.min-score)
+    //理由: 数据量还小(27 条缺陷), 0.30 只能靠"该挡的挡住"来校准; 将来样本变多要能调, 不硬编码
+    @Value("${app.rag.similar.min-score:0.3}")
+    private double similarMinScore;
 
     //统计工具的参数上限: 模型可能传 9999, 不夹取会拖慢查询
     private static final int MAX_TREND_DAYS = 90;
     private static final int MAX_BATCH_LIMIT = 20;
+    private static final int MAX_SIMILAR_LIMIT = 10;
 
-    public QcAgentTools(QcReportService reportService, QcDefectService defectService, RagService ragService,  QcProductionParamService paramService) {
+    public QcAgentTools(QcReportService reportService, QcDefectService defectService, RagService ragService,
+                        QcProductionParamService paramService, ReportMemoryService reportMemoryService) {
         this.reportService = reportService;
         this.defectService = defectService;
         this.ragService = ragService;
         this.paramService = paramService;
+        this.reportMemoryService = reportMemoryService;
 
     }
     @Tool("""
@@ -326,6 +343,234 @@ public class QcAgentTools {
         }
         sb.append("  合计: ").append(sum);
         return sb.toString();
+    }
+
+    // ==================== F2-1 相似报告（只读） ====================
+    //相似的定义（2026-12-12 与用户定稿）:
+    //  症状相似 = IDF 加权的缺陷类型重合度。罕见缺陷权重大、大众缺陷权重小,
+    //  所以"只共用一个常见缺陷"(如尺寸超差)不会被判为相似 —— 这是用户明确要求的判据。
+    //  根因相似 = report_memory 里已有有效结论时带出来, 由 Agent 自己比对, 代码不做语义判断
+    //  （LLM 每次措辞不同, 字符串比较永远匹配不上; 模型读两段结论就能判断）。
+    //参数不参与打分: 用户指出"按温度数值接近算会把无关报告混进来", 且正常范围内参数趋同、没有区分度。
+
+    @Tool("""
+            查找与指定报告【相似】的历史报告，回答"这个问题以前出现过吗、上次怎么处理的"。
+            相似度 = IDF 加权的缺陷类型重合度：在【本系统历史报告】中出现的份数越少，权重越高；出现越频繁，权重越低。
+            因此"只共享一个常见缺陷"的报告不会被判为相似（阈值默认 30%）。
+            重要：权重的高低【只由本系统历史报告的数据频率决定】，与知识库标准里的"常规条目/罕见条目"分类无关。
+            回答时不要混用这两个口径（例如不要因为某缺陷在标准处理表里是常规项，就说它"IDF 权重低"）。
+            若相似报告已有【根因结论档案】，会附上结论摘要 —— 你可据此判断是否同一根因、可否复用处置建议。
+            返回按相似度降序，最多 topK 条；低于阈值的候选不返回。
+            注意：reportNo 是业务编号（形如 R20261018999），不是数字 ID。
+            """)
+    public String findSimilarReports(
+            @P("报告编号，形如 R20261018999") String reportNo,
+            @P("返回条数，1~10 的整数") int topK) {
+        int k = Math.max(1, Math.min(topK, MAX_SIMILAR_LIMIT));
+        log.info("[Tool] findSimilarReports(reportNo={}, topK={} -> {})", reportNo, topK, k);
+
+        QcReport base = reportService.getByReportNo(reportNo);
+        if (base == null) {
+            return "未找到报告编号为 " + reportNo + " 的质检报告。请确认编号（形如 R20261018999）。";
+        }
+
+        // ① 一次取回全部未归档报告的缺陷类型分布，避免逐份报告做 N+1 查询
+        List<Map<String, Object>> rows = defectService.getTypeDistribution();
+        Map<Long, Set<String>> typesByReport = new HashMap<>();
+        Map<String, Integer> df = new HashMap<>();
+        for (Map<String, Object> row : rows) {
+            Long rid = toLongOrNull(row.get("report_id"));
+            Object tv = row.get("defect_type");
+            if (rid == null || tv == null) {
+                continue;
+            }
+            String type = tv.toString().trim();
+            if (type.isEmpty()) {
+                continue;
+            }
+            typesByReport.computeIfAbsent(rid, x -> new LinkedHashSet<>()).add(type);
+            df.merge(type, 1, Integer::sum);
+        }
+
+        Set<String> baseTypes = typesByReport.getOrDefault(base.getId(), new LinkedHashSet<>());
+        if (baseTypes.isEmpty()) {
+            return "报告 " + reportNo + " 没有缺陷记录（可能是合格品），无法计算相似度。";
+        }
+
+        // ② IDF 权重：分母用「未归档报告总数」，与 df 的统计口径（JOIN 且 deleted=0）保持一致
+        int n = typesByReport.size();
+        Map<String, Object> overview = reportService.countOverview();
+        if (overview != null) {
+            long total = toLong(overview.get("total"));
+            if (total > 0) {
+                n = (int) total;
+            }
+        }
+        Map<String, Double> weight = new HashMap<>();
+        for (Map.Entry<String, Integer> e : df.entrySet()) {
+            weight.put(e.getKey(), Math.log((n + 1.0) / (e.getValue() + 1.0)) + 1.0);
+        }
+
+        // ③ 加权 Jaccard：任一方为空或分母为 0 直接跳过，避免 NaN 污染排序
+        List<SimilarHit> hits = new ArrayList<>();
+        for (Map.Entry<Long, Set<String>> e : typesByReport.entrySet()) {
+            Long rid = e.getKey();
+            if (rid.equals(base.getId())) {
+                continue;
+            }
+            Set<String> other = e.getValue();
+            if (other.isEmpty()) {
+                continue;
+            }
+
+            double inter = 0D;
+            double union = 0D;
+            Set<String> common = new LinkedHashSet<>();
+            for (String t : baseTypes) {
+                double w = weight.getOrDefault(t, 1.0);
+                union += w;
+                if (other.contains(t)) {
+                    inter += w;
+                    common.add(t);
+                }
+            }
+            for (String t : other) {
+                if (!baseTypes.contains(t)) {
+                    union += weight.getOrDefault(t, 1.0);
+                }
+            }
+            if (union <= 0D) {
+                continue;
+            }
+
+            double score = inter / union;
+            if (score >= similarMinScore) {
+                hits.add(new SimilarHit(rid, score, common, other.size()));
+            }
+        }
+        log.info("[Similar] 基准={} 类型数={} 候选池={} 有缺陷报告={} 阈值={} 命中={}",
+                reportNo, baseTypes.size(), n, typesByReport.size(), similarMinScore, hits.size());
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("基准：").append(base.getReportNo())
+                .append("（").append(nullSafe(base.getProductName()))
+                .append(" / ").append(nullSafe(base.getProductionLine()))
+                .append(" / ").append(nullSafe(base.getSeverityLevel())).append("）\n");
+        sb.append("缺陷构成：").append(String.join("、", baseTypes))
+                .append("（共 ").append(baseTypes.size()).append(" 类）\n");
+        sb.append("候选池：").append(n).append(" 份未归档报告，阈值 ")
+                .append(String.format("%.0f%%", similarMinScore * 100)).append("\n");
+
+        if (hits.isEmpty()) {
+            sb.append("\n没有找到相似度达到阈值的报告。");
+            return sb.toString();
+        }
+
+        // ④ 分数降序；同分时报告 ID 大者（更新）优先
+        Comparator<SimilarHit> byScore = Comparator
+                .comparingDouble((SimilarHit h) -> h.score)
+                .reversed()
+                .thenComparing((SimilarHit h) -> h.reportId, Comparator.reverseOrder());
+        hits.sort(byScore);
+        List<SimilarHit> top = hits.size() > k ? new ArrayList<>(hits.subList(0, k)) : hits;
+
+        // ⑤ 批量取根因档案，避免逐条查 Mongo
+        List<String> reportNos = new ArrayList<>(top.size());
+        List<QcReport> details = new ArrayList<>(top.size());
+        for (SimilarHit h : top) {
+            QcReport r = reportService.getById(h.reportId);
+            details.add(r);
+            if (r != null && r.getReportNo() != null) {
+                reportNos.add(r.getReportNo());
+            }
+        }
+        Map<String, ReportMemoryDocument> memories = new HashMap<>();
+        if (!reportNos.isEmpty()) {
+            List<ReportMemoryDocument> docs = reportMemoryService.getCurrentConclusions(reportNos);
+            if (docs != null) {
+                for (ReportMemoryDocument d : docs) {
+                    if (d != null && d.getReportNo() != null) {
+                        memories.put(d.getReportNo(), d);
+                    }
+                }
+            }
+        }
+
+        sb.append("\n找到 ").append(top.size()).append(" 份相似报告：\n");
+        for (int i = 0; i < top.size(); i++) {
+            SimilarHit h = top.get(i);
+            QcReport r = details.get(i);
+            if (r == null) {
+                continue;
+            }
+            sb.append(i + 1).append(". ").append(nullSafe(r.getReportNo()))
+                    .append("  相似度 ").append(String.format("%.1f%%", h.score * 100))
+                    .append("  ").append(nullSafe(r.getProductName()))
+                    .append(" / ").append(nullSafe(r.getProductionLine()))
+                    .append(" / ").append(nullSafe(r.getSeverityLevel())).append("\n");
+            sb.append("   共同缺陷：").append(String.join("、", h.common));
+            if (h.score >= 0.9999 && h.otherSize == baseTypes.size()) {
+                sb.append("（与基准构成完全相同）");
+            }
+            sb.append("\n");
+
+            ReportMemoryDocument mem = r.getReportNo() == null ? null : memories.get(r.getReportNo());
+            if (mem != null && mem.getConclusion() != null && !mem.getConclusion().isBlank()) {
+                sb.append("   [根因档案] ");
+                if (mem.getAnalyzedAt() != null) {
+                    sb.append(mem.getAnalyzedAt().toLocalDate()).append(" ");
+                }
+                sb.append("结论：").append(clip(mem.getConclusion(), 160));
+                String advice = clip(mem.getAdvice(), 120);
+                if (advice != null && !advice.isEmpty()) {
+                    sb.append("；建议：").append(advice);
+                }
+                sb.append("\n");
+            }
+        }
+        return sb.toString();
+    }
+
+    //相似度命中的中间结果
+    private static final class SimilarHit {
+        final Long reportId;
+        final double score;
+        final Set<String> common;
+        final int otherSize;
+
+        SimilarHit(Long reportId, double score, Set<String> common, int otherSize) {
+            this.reportId = reportId;
+            this.score = score;
+            this.common = common;
+            this.otherSize = otherSize;
+        }
+    }
+
+    //BIGINT 在 MySQL 驱动里可能是 Long / BigInteger，转不成返回 null（区别于 toLong 的 0，0 是合法 ID 区外的值）
+    private static Long toLongOrNull(Object v) {
+        if (v == null) {
+            return null;
+        }
+        if (v instanceof Number n) {
+            return n.longValue();
+        }
+        try {
+            return Long.parseLong(v.toString().trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    //截断长文本：根因/建议原文可能上千字，直接塞进工具返回会吃掉上下文预算
+    private static String clip(String s, int max) {
+        if (s == null) {
+            return null;
+        }
+        String t = s.replaceAll("\\s+", " ").trim();
+        if (t.isEmpty()) {
+            return null;
+        }
+        return t.length() <= max ? t : t.substring(0, max) + "…";
     }
 
     //SUM/COUNT 在 MySQL 驱动里可能是 Long 也可能是 BigDecimal, 统一走 Number

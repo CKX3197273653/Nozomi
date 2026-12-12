@@ -26,6 +26,14 @@ public interface QcDefectMapper extends BaseMapper<QcDefect> {
             "GROUP BY d.severity ORDER BY count DESC")
     List<Map<String, Object>> countBySeverity();
 
+    //F2-1 相似报告: 一次取回"未归档报告"的缺陷类型分布
+    //口径必须与 countByDefectType 一致(JOIN qc_report 且 deleted = 0) —— 归档报告的缺陷不能进相似度池
+    //按 (report_id, defect_type) 去重: 同一报告同一类型可能出现在多个位置, 重复计入会虚增分母
+    @Select("SELECT d.report_id AS report_id, d.defect_type AS defect_type FROM qc_defect d " +
+            "JOIN qc_report r ON r.id = d.report_id AND r.deleted = 0 " +
+            "GROUP BY d.report_id, d.defect_type")
+    List<Map<String, Object>> selectTypeDistribution();
+
     @Insert("<script>" +
             "INSERT INTO qc_defect (report_id, defect_type, defect_position, severity, description, confidence, is_confirmed) VALUES " +
             "<foreach collection='list' item='item' separator=','>" +

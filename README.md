@@ -111,7 +111,7 @@
 ### 前置依赖
 
 ```
-JDK 17 · Node.js 20.19+ · MySQL 8 · MongoDB · Redis · Kafka · Milvus(Docker) · Ollama(可选)
+JDK 25 · Node.js 20.19+ · MySQL 8 · MongoDB · Redis · Kafka · Milvus(Docker) · Ollama(可选)
 ```
 
 ### 方式一：本地开发

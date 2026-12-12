@@ -323,7 +323,7 @@
 
 | 依赖         | 说明                                                       |
 |------------|----------------------------------------------------------|
-| JDK 17+    | 编译运行（建议标准 OpenJDK / Temurin；⚠️ 参见「已知事项」的 onnxruntime 说明） |
+| JDK 25     | 编译运行（标准 OpenJDK / Temurin；⚠️ 参见「已知事项」的 onnxruntime 说明） |
 | Maven 3.8+ | 构建                                                       |
 | MySQL 8.0+ | 业务 / QC 数据                                               |
 | MongoDB 6  | 聊天消息 + 结论档案                                              |
@@ -1084,8 +1084,8 @@ Agent 流式分析完成，耗时 5215 ms
 - **混合检索 + 重排**：向量（语义）+ Lucene BM25（精确标识符）→ 按文本去重 → cross-encoder 精排。
   关键词索引持久化到 `./data/lucene-index`（与 Milvus 各自持久化），
   可通过 `app.rag.hybrid-enabled` 关闭退回纯向量；`app.rag.rerank.enabled` 关闭退回 RRF 融合。
-- **JDK 选择**：本地开发用 **Microsoft Build of OpenJDK 17**（标准 HotSpot），
+- **JDK 选择**：本地开发用 **标准 OpenJDK 25**（Microsoft Build / Temurin 均可，HotSpot），
   **不要用 GraalVM** —— Rerank 的 `onnxruntime` 原生库在 GraalVM 的 `jvmci` 编译器下会报
-  `DLL初始化例程失败` / `ACCESS_VIOLATION`。容器镜像用的是 `eclipse-temurin:17-jre`（同为 HotSpot）
+  `DLL初始化例程失败` / `ACCESS_VIOLATION`。容器镜像用的是 `eclipse-temurin:25-jre`（同为 HotSpot）
 - **Profile 优先级**（从高到低）：
   `命令行参数` > `JVM 系统属性 (-D...)` > `操作系统环境变量` > `application.yml`

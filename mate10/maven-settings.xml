@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  容器内 Maven 配置：只做一件事 —— 把 central 指到阿里云。
+  镜像里没有宿主机的 ~/.m2/settings.xml，不配这个就会走 Maven Central。
+  实测本机到 docker.io 约 30KB/s（42MB 拉了 1424s），Maven Central 同样惨。
+  本文件由 Dockerfile 的 COPY 落进 /root/.m2/settings.xml。
+-->
+<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 https://maven.apache.org/xsd/settings-1.0.0.xsd">
+    <mirrors>
+        <mirror>
+            <id>aliyun-public</id>
+            <name>Aliyun public</name>
+            <url>https://maven.aliyun.com/repository/public</url>
+            <mirrorOf>central</mirrorOf>
+        </mirror>
+    </mirrors>
+</settings>

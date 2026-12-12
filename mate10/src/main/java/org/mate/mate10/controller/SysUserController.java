@@ -223,7 +223,7 @@ public class SysUserController {
         if (success) {
             log.info("[Admin] {} 禁用了 {}(empNo={}, id={})",
                     me, target.getUsername(), target.getEmpNo(), target.getId());
-            return Result.success("已禁用（30 秒内生效，可用启用接口恢复）");
+            return Result.success("已禁用（立即生效，可用启用接口恢复）");
         }
         // 定位已在 resolveUser 里做过，能走到这里只剩"已经处于禁用状态"
         throw new BizException(ResultCode.CONFLICT, "禁用失败：该账号已是禁用状态");
@@ -242,7 +242,7 @@ public class SysUserController {
         }
         log.info("[Admin] {} 启用了 {}(empNo={}, id={})",
                 currentUser.userIdOrNull(), target.getUsername(), target.getEmpNo(), target.getId());
-        return Result.success("已启用（30 秒内生效）");
+        return Result.success("已启用（立即生效）");
     }
 
     // 原 DELETE /delete 已删除：它的实现就是 disableUser(软禁用)，与 /disable 完全等价，

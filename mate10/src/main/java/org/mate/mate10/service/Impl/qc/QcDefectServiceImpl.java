@@ -81,6 +81,12 @@ public class QcDefectServiceImpl implements QcDefectService {
         return qcDefectMapper.countBySeverity();
     }
 
+    //F2-1: 不缓存 —— 相似度结果会直接影响 Agent 的判断, 宁可多查一次也不给旧数据
+    @Override
+    public List<Map<String, Object>> getTypeDistribution() {
+        return qcDefectMapper.selectTypeDistribution();
+    }
+
     @Override
     @EvictQcCache
     public boolean confirmDefect(Long id) {

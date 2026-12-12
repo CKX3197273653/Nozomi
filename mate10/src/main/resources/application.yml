@@ -51,6 +51,10 @@ app:
       tokenizer-path: ${RERANK_TOKENIZER_PATH:D:/AIGC/bge-reranker-base/tokenizer.json}
       recall-factor: 3
       max-length: 510
+    # F2-1 相似报告：IDF 加权 Jaccard 的返回阈值
+    # 数据量还小（27 条缺陷）时 0.30 只能靠"该挡的挡住"校准；样本变多后可上调，不必改代码
+    similar:
+      min-score: 0.3
   chat:
     max-history-messages: 10
     max-history-chars: 2000
