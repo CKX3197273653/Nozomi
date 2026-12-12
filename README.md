@@ -11,14 +11,27 @@
 
 ## 功能截图
 
-<img width="2560" height="1440" alt="3830503fe61f495d8c946f130b5e439c" src="https://github.com/user-attachments/assets/de85ff6a-5f65-4bbf-ab37-3e788ad69d26" />
-<img width="2560" height="1440" alt="ddc822d29b52960fc49b5f18688e7779" src="https://github.com/user-attachments/assets/0b265388-5c64-44b5-a4bc-dc94087f350f" />
-<img width="2560" height="1440" alt="b14ea0291f802e318c13cb00f529d6e4" src="https://github.com/user-attachments/assets/a750190e-c9c5-41a6-9f12-a089e9d646f3" />
-<img width="2560" height="1440" alt="8c50c4cd7245ef5276c03ca9537ccc59" src="https://github.com/user-attachments/assets/e9257677-a898-4e06-9672-ab4d7f959a52" />
-<img width="2560" height="1440" alt="23f01ae78866bfeb124e8543e6f2b897" src="https://github.com/user-attachments/assets/56b820ae-2071-4b1f-a50a-14d52e162bef" />
-<img width="2560" height="1440" alt="184db1f9d0daeb73e2b3fbd66e3623a1" src="https://github.com/user-attachments/assets/594dc200-86a8-4fa7-9c60-7c6840ef4c29" />
-<img width="2560" height="1440" alt="4fa1898ab93580eeb7de74dc3415818b" src="https://github.com/user-attachments/assets/cd3c6f24-5893-437b-a432-236cd899958a" />
-<img width="1920" height="1080" alt="工具滚动" src="https://github.com/user-attachments/assets/9cd1548f-904a-47dd-908c-99d57a3b79bf" />
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/01-dashboard.jpeg"><img src="docs/screenshots/01-dashboard.jpeg" width="430" alt="工作台"></a><br>
+      <sub><b>工作台</b> · 质检概览 / 7 日趋势 / 缺陷类型分布 / 产线统计</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/09-agent-analysis.jpeg"><img src="docs/screenshots/09-agent-analysis.jpeg" width="430" alt="Agent 分析"></a><br>
+      <sub><b>Agent 分析</b> · 模型自主调用工具，实时展示调用轨迹</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <a href="docs/screenshots/08-knowledge-qa.jpeg"><img src="docs/screenshots/08-knowledge-qa.jpeg" width="620" alt="RAG 知识问答"></a><br>
+      <sub><b>RAG 知识问答</b> · 混合检索 + Cross-Encoder 精排，答案带出处</sub>
+    </td>
+  </tr>
+</table>
+
+<sub>点击任意图片查看原图（2367×1331）；其余界面见文末 <a href="#界面一览">界面一览</a>。</sub>
+
 ---
 
 ## 核心功能
@@ -69,7 +82,7 @@
 
 ## 技术栈
 
-**后端**：Spring Boot 4.0 · Java 17 · Spring Security + JWT · MyBatis-Plus（SB4 专用 starter）· LangChain4j · Maven
+**后端**：Spring Boot 4.0 · Java 25 · Spring Security + JWT · MyBatis-Plus（SB4 专用 starter）· LangChain4j · Maven
 
 **前端**：Vue 3 · Vite 8 · Element Plus · Pinia · Vue Router · Axios · ECharts · Three.js
 
@@ -97,12 +110,12 @@
 | **流式输出** | SSE + 独立线程池；**4 条终态路径统一走 `finish()` 发 `done`**（正常完成 / 模型报错 / 端点异常 / 超时），用 **CAS 保证只发一次**；错误详情按 `app.error.detail` 脱敏、完整原因只进日志；前端用 `fetch` + `ReadableStream` 绕过 EventSource 的鉴权限制 |
 | **Agent 化（L0 → L1）** | 把质检查询封装为 `@Tool`，**控制流从开发者转移到模型**；用 `beforeToolExecution` + `ToolExecutedEventListener` 做**零侵入**轨迹埋点（可扩展） |
 | **安全加固** | 方法级权限（`@PreAuthorize`）替代前端传参判断；**会话接口归属校验（防 IDOR）**；SSE 错误信息按开关脱敏；JWT 密钥强度启动校验；密码字段 `WRITE_ONLY` 防泄露 |
-| **数据可复现** | Flyway **7 个版本化迁移 + dev-only 种子**；提供「空库从零建库 → 两库结构签名比对」的验证流程，防止 schema 悄然分叉 
+| **数据可复现** | Flyway **20 个版本化迁移（V1~V20）+ dev-only 种子**；提供「空库从零建库 → 两库结构签名比对」的验证流程，防止 schema 悄然分叉 | 
 | **配置外部化** | 双维度 Profile（环境 `dev/prod` × AI `ollama/cloud`，共 4 种组合）；生产配置**刻意无默认值**，缺失即 fail-fast |
-| **测试与 CI** | **28 个单元测试 + 8 个集成测试（Testcontainers，真 MySQL/Redis）**；GitHub Actions 自动验证（集成测试打 `@Tag`，CI 跳过） |
-| **数据库迁移** | Flyway 版本化（`V1`~`V7`）；已有库自动 baseline；**迁移脚本一律幂等**（`IF NOT EXISTS` + `information_schema` 守卫）；开发种子只在 `dev` 加载 |
+| **测试与 CI** | **75 个单元测试 + 12 个集成测试（Testcontainers，真 MySQL/Redis）**，共 16 个测试类；GitHub Actions 自动验证（集成测试打 `@Tag`，CI 跳过） |
+| **数据库迁移** | Flyway 版本化（`V1`~`V20`）；已有库自动 baseline；**迁移脚本一律幂等**（`IF NOT EXISTS` + `information_schema` 守卫）；开发种子只在 `dev` 加载 |
 | **可观测性** | Actuator + Micrometer 导出 Prometheus 指标；只放行 `health`/`prometheus`，其余端点保持认证 |
-| **容器化** | 多阶段构建 + 层缓存优化（先 COPY pom.xml）；前后端镜像均 < 300MB |
+| **容器化** | 多阶段构建 + 层缓存优化（先 `COPY pom.xml`，配 BuildKit cache mount）；**前端 125MB**（Nginx 静态镜像）／**后端 1.3GB**（JDK 25 + Tesseract + 多平台 ONNX 原生库） |
 
 ---
 
@@ -335,7 +348,7 @@ Mate10/
 │   ├── src/main/resources/
 │   │   ├── application*.yml   # 多环境配置（dev/prod × ollama/cloud）
 │   │   └── db/
-│   │       ├── migration/     # Flyway 迁移脚本（V1__init_schema.sql … V7__…）
+│   │       ├── migration/     # Flyway 迁移脚本（V1__init_schema.sql … V20__…）
 │   │       └── seed-dev/      # 仅 dev 加载的种子数据（R__seed_…）
 │   ├── src/test/java/         # 单元测试 + 集成测试（Testcontainers）
 │   └── Dockerfile             # 多阶段构建
@@ -349,13 +362,58 @@ Mate10/
 │   ├── .env.example
 │   └── README.md              # 部署手册 + 踩坑记录
 ├── docs/experiments/          # 实验记录（RAG 分块策略调优）
+├── docs/screenshots/          # README 界面截图（10 张，2367×1331）
 ├── AGENTS.md                  # 项目约定与踩坑手册
 └── .github/workflows/ci.yml   # CI：后端测试 + 前端构建
 ```
 
 
+---
+
+## 界面一览
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/02-report-manage.jpeg"><img src="docs/screenshots/02-report-manage.jpeg" width="430" alt="报告管理"></a><br>
+      <sub><b>报告管理</b> · 录入 / 查询 / 统计</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/03-report-archive.jpeg"><img src="docs/screenshots/03-report-archive.jpeg" width="430" alt="报告归档"></a><br>
+      <sub><b>报告归档</b> · 逻辑删除，报告编号仍占位</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/04-defect-analysis.jpeg"><img src="docs/screenshots/04-defect-analysis.jpeg" width="430" alt="缺陷分析"></a><br>
+      <sub><b>缺陷分析</b> · 缺陷类型 / 五级严重度</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/05-trend-analysis.jpeg"><img src="docs/screenshots/05-trend-analysis.jpeg" width="430" alt="趋势分析"></a><br>
+      <sub><b>趋势分析</b> · 按产线 / 时间维度</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/06-3d-viewer-1.jpeg"><img src="docs/screenshots/06-3d-viewer-1.jpeg" width="430" alt="3D 模型查看 1"></a><br>
+      <sub><b>3D 模型查看</b> · Three.js 加载 GLB</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/07-3d-viewer-2.jpeg"><img src="docs/screenshots/07-3d-viewer-2.jpeg" width="430" alt="3D 模型查看 2"></a><br>
+      <sub><b>3D 模型查看</b> · 旋转 / 缩放交互</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <a href="docs/screenshots/10-monitoring.jpeg"><img src="docs/screenshots/10-monitoring.jpeg" width="620" alt="系统监控"></a><br>
+      <sub><b>系统监控</b> · Actuator + Micrometer → Prometheus → Grafana</sub>
+    </td>
+  </tr>
+</table>
+
+
 ![CI](https://github.com/CKX3197273653/Nozomi/actions/workflows/ci.yml/badge.svg)
-![Java](https://img.shields.io/badge/Java-17-blue)
+![Java](https://img.shields.io/badge/Java-25-blue)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.0-brightgreen)
 ![Vue](https://img.shields.io/badge/Vue-3-42b883)
 ![Docker](https://img.shields.io/badge/Docker-容器化-2496ED)
