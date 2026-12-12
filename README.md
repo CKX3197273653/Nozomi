@@ -109,6 +109,7 @@
 | **可审计** | 结论版本链留痕（`superseded` 软删除）+ 记录「谁/何时/讨论轨迹」，可倒推「这个判定是怎么来的」 |
 | **流式输出** | SSE + 独立线程池；**4 条终态路径统一走 `finish()` 发 `done`**（正常完成 / 模型报错 / 端点异常 / 超时），用 **CAS 保证只发一次**；错误详情按 `app.error.detail` 脱敏、完整原因只进日志；前端用 `fetch` + `ReadableStream` 绕过 EventSource 的鉴权限制 |
 | **Agent 化（L0 → L1）** | 把质检查询封装为 `@Tool`，**控制流从开发者转移到模型**；用 `beforeToolExecution` + `ToolExecutedEventListener` 做**零侵入**轨迹埋点（可扩展） |
+| **相似案例检索（Agent 工具）** | `findSimilarReports(reportNo, topK)`：症状相似度用 **IDF 加权 Jaccard**（缺陷类型集合，`w(t)=ln((N+1)/(df(t)+1))+1`），让「尺寸超差」这类高频缺陷不再一家独大；命中后**带出该报告的根因结论档案**供模型比对；阈值外置 `app.rag.similar.min-score`，**生产参数刻意不参与打分**（同向越界才有信号，数值接近没有） |
 | **安全加固** | 方法级权限（`@PreAuthorize`）替代前端传参判断；**会话接口归属校验（防 IDOR）**；SSE 错误信息按开关脱敏；JWT 密钥强度启动校验；密码字段 `WRITE_ONLY` 防泄露 |
 | **数据可复现** | Flyway **20 个版本化迁移（V1~V20）+ dev-only 种子**；提供「空库从零建库 → 两库结构签名比对」的验证流程，防止 schema 悄然分叉 | 
 | **配置外部化** | 双维度 Profile（环境 `dev/prod` × AI `ollama/cloud`，共 4 种组合）；生产配置**刻意无默认值**，缺失即 fail-fast |
@@ -138,6 +139,10 @@ mvn spring-boot:run          # IDEA 中设置 Active profiles: ollama 或 cloud
 cd mate10-V
 npm install && npm run dev   # http://localhost:5173
 ```
+
+> ⚠️ 命令行跑 `mvn` 前先确认 `JAVA_HOME` 指向 **JDK 25**（`mvn -v` 会打印实际使用的 Java 版本）。
+> 若本机默认还是 JDK 17，`pom.xml` 里的 `release 25` 会**直接编译失败**。
+> 用 IDEA 启动时不受影响 —— 以项目 SDK 为准。
 
 ### 方式二：容器化部署
 

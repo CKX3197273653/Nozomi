@@ -94,7 +94,7 @@ docker compose ps
 - backend 启动时 Flyway 按版本顺序执行 `db/migration/` 下的迁移：
 
   | 版本 | 内容 |
-    |---|---|
+  |---|---|
   | `V1__init_schema.sql` | 建表：`sys_user` / `qc_report` / `qc_defect` / `qc_production_param` / `chat` / `chat_record` |
   | `V2__add_employee_roster.sql` | 员工工号名册 `sys_employee`（注册白名单 + 占用标记）|
   | `V3__add_user_emp_no.sql` | `sys_user.emp_no`（唯一），绑定注册用户与工号 |
@@ -102,6 +102,21 @@ docker compose ps
   | `V5__add_user_email_unique.sql` | `sys_user.uk_email` 唯一索引 |
   | `V6__add_chat_indexes.sql` | `chat.idx_user_id` / `chat.idx_update_time` |
   | `V7__rename_username_index.sql` | 统一索引命名 `username` → `uk_username` |
+  | `V8__add_report_archive_and_indexes.sql` | 报告归档（逻辑删除）+ `qc_report.report_no` 唯一索引 |
+  | `V9__add_user_token_version.sql` | `sys_user.token_version`（改密/禁用时自增 → 旧 token 立即失效）|
+  | `V10__add_audit_fields.sql` | 审计补强（`chat_record.report_no` 等）|
+  | `V11__add_production_param_units.sql` | 生产参数补 4 个单位列（老数据靠 DEFAULT 补齐）|
+  | `V12__add_qc_root_cause.sql` | 根因结论侧表（每份报告一条档案，`report_id` 唯一）|
+  | `V13__add_severity_override.sql` | 五级判定 + 人工覆盖审计 + 报废事实 |
+  | `V14__normalize_defect_severity.sql` | `qc_defect.severity` 归一到中文五级 |
+  | `V15__add_defect_severity_check.sql` | `qc_defect.severity` 加 CHECK 约束（只允许五级中文 + NULL）|
+  | `V16__align_chat_timestamps.sql` | `chat` 两个时间列对齐 V1 定义 |
+  | `V17__unify_table_collation.sql` | 全库表排序规则统一到 `utf8mb4_unicode_ci` |
+  | `V18__align_table_comments.sql` | 表注释对齐 V1 / V2 原文 |
+  | `V19__add_user_phone_unique.sql` | `sys_user.phone` 补唯一索引 |
+  | `V20__add_qc_dead_letter.sql` | Kafka 死信落库表 `qc_dead_letter` |
+
+  > 共 **20 个版本化迁移**（`V1`~`V20`）+ 1 个 dev-only 可重复种子（`R__seed_employee_roster.sql`）。
 
 -  **开发环境的工号名册种子不会被加载** —— 它在
   `db/seed-dev/R__seed_employee_roster.sql`，**只在 `dev` profile 加载**
@@ -122,11 +137,11 @@ docker compose logs backend | grep -i flyway
 # 最可靠的验收方式：查版本记录表
 docker exec mate10-mysql mysql -uroot -p"$MYSQL_ROOT_PASSWORD" \
   -e "USE mate10db; SELECT installed_rank, version, description, type, success FROM flyway_schema_history ORDER BY installed_rank;"
-# 期望：V1~V7 全部 success=1，外加一行 R__（可重复迁移，version 为 NULL）
+# 期望：V1~V20 共 20 行全部 success=1，外加一行 R__（可重复迁移，version 为 NULL）
 ```
 
 >  迁移脚本位于 `mate10/src/main/resources/db/migration/`，会打包进后端镜像。
-> **新增表结构变更请新建 `V8__xxx.sql`，绝不要修改已执行过的脚本**
+> **新增表结构变更请新建 `V21__xxx.sql`，绝不要修改已执行过的脚本**
 > （校验和变化会导致启动直接失败：`Migration checksum mismatch`）。
 
 -  **已应用的迁移就冻结了** —— 改内容（哪怕只改注释/空格）→ **启动失败** 
