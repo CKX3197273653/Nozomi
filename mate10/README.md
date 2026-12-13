@@ -30,7 +30,7 @@
 
 - 支持上传 **PDF / 图片 / Word / Excel** 质检报告文件（本地存储 `uploads/qc/`）
 - 提交后立即写入 MySQL，并通过 **Kafka 异步** 派发 AI 分析任务（`qc-report-topic`）
-- 消费者解析文件内容 → 调用本地 Ollama 大模型识别缺陷 → 解析 JSON 批量入库
+- 消费者解析文件内容 → 调用**当前 profile 的对话模型**（`ollama` 本地 / `cloud` 云端）识别缺陷 → 解析 JSON 批量入库
 - 报告状态机：`PENDING → PROCESSING → COMPLETED / FAILED`
 - 缺陷数据（类型/位置/严重程度/置信度）+ 生产参数（温/压/湿/速度）管理，支持人工确认
 - 统计能力：按天趋势、生产线、产品批次、缺陷类型、严重程度（供 ECharts 图表）
@@ -39,7 +39,7 @@
 
 ### 2. RAG 知识问答
 
-- 基于 LangChain4j：文本/文件 → 切分（512/128 递归切分）→ Ollama embedding → 存入 Milvus
+- 基于 LangChain4j：文本/文件 → 切分（512/128 递归切分）→ **embedding 由 profile 决定**（`cloud`：智谱 embedding-3 / 2048 维；`ollama`：all-minilm / 384 维）→ 存入 Milvus
 - 提问时检索 **top-10** 相关片段（`app.rag.top-k`）作为上下文，由对话模型生成答案
 - 混合检索（向量 + Lucene BM25）→ 去重 → **Cross-Encoder 精排**（见「RAG 重排」章节）
 - 支持初始化「质检标准知识库」、按预设质检助手身份问答（`/rag/qc-ask`）
@@ -51,7 +51,7 @@
 
 ### 4. AI 聊天（基础能力）
 
-- 与 Ollama 本地模型（默认 `deepseek-r1`）对话
+- 与**当前 profile 的对话模型**对话（`ollama`：`deepseek-r1` 本地；`cloud`：`deepseek-chat`）—— 无默认 profile，`spring.profiles.active` 刻意留空（缺失即启动失败）
 - 用户/AI 消息实时写入 MongoDB（`chat_messages`）
 - 通过 Kafka（`chat-topic`）异步落库 `chat_record`，并由 AI 抽取对话关键词
 - 按会话/用户/角色查询历史消息（ 均校验归属，非本人返回 403）
@@ -282,7 +282,7 @@
 上传文件 ─► 保存到 uploads/qc + 创建报告(PENDING) ─► Kafka(qc-report-topic)
                                                           │ 异步消费
                                                           ▼
-                提取文本(PDFBox/OCR) ─► Ollama 识别缺陷(JSON) ─► 批量写入 qc_defect
+                提取文本(PDFBox/OCR) ─► 对话模型识别缺陷(JSON) ─► 批量写入 qc_defect
                                                           │
                                                           ▼
                       更新报告 total_defects/severity + 状态 COMPLETED/FAILED
@@ -330,7 +330,7 @@
 | Redis 7    | 缓存                                                       |
 | Kafka 4.1  | 消息队列                                                     |
 | Milvus 2.x | 向量库（RAG）                                                 |
-| Ollama     | 本地大模型服务                                                  |
+| Ollama     | 本地大模型服务（**可选**，仅 `ollama` profile 需要；`cloud` 走 DeepSeek / 智谱 API） |
 | Tesseract  | 图片 OCR（可选，仅图片质检需要）                                       |
 
 ### 1. 启动中间件
@@ -351,11 +351,15 @@ docker run -d --name milvus \
   milvusdb/milvus:v2.6.16 standalone
 ```
 
-### 2. 启动 Ollama 并准备模型
+### 2. 启动 Ollama 并准备模型（**仅 `ollama` profile**）
+
+> 走 `cloud` profile 时**跳过本节** —— 对话与 embedding 都由 DeepSeek / 智谱 API 提供。
+> 两种 profile 的知识库集合互相独立（`ollama` → `rag_documents` 384 维 / `cloud` → `rag_documents_2048` 2048 维），
+> **切换后需重新「初始化质检知识库」**。
 
 ```bash
 ollama serve
-ollama pull deepseek-r1:latest   # 对话模型（默认）
+ollama pull deepseek-r1:latest   # 对话模型（ollama profile 默认；Agent 另配 llama3.1，因 r1 工具调用弱）
 ollama pull all-minilm:latest    # embedding 模型（384 维，与 Milvus dimension 对应）
 ```
 

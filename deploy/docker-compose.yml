@@ -108,7 +108,7 @@ services:
       - minio
 
   backend:
-    image: swr.cn-north-4.myhuaweicloud.com/nozomi/mate10-backend:0.5.0
+    image: swr.cn-north-4.myhuaweicloud.com/nozomi/mate10-backend:v0.13.0
     container_name: mate10-backend
     restart: unless-stopped
     depends_on:
@@ -140,7 +140,7 @@ services:
       - "127.0.0.1:8080:8080"
 
   frontend:
-    image: swr.cn-north-4.myhuaweicloud.com/nozomi/mate10-frontend:0.5.0
+    image: swr.cn-north-4.myhuaweicloud.com/nozomi/mate10-frontend:v0.13.0
     container_name: mate10-frontend
     restart: unless-stopped
     depends_on:

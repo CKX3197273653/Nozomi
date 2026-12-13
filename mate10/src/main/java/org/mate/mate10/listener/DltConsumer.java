@@ -15,17 +15,6 @@ import org.springframework.stereotype.Component;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 
-/**
- * 死信消费者（#17）。
- *
- * <p>之前 qc-report-topic-dlt 无人订阅 —— 消息"投出去了、没人管"。
- * 这里把它收进 qc_dead_letter，让失败从"看不见"变成"可查"。
- *
- * <p>三条设计约束：
- * 1. 独立消费组 mate10-dlt-group：不与 mate10-group 互相 rebalance；
- * 2. 独立容器工厂 dltListenerContainerFactory：死信的"下一层"绝不能再投递；
- * 3. 落库失败也 ack：DLT 是最后兜底，不能因为"记不下来"就堵死整个分区。
- */
 @Slf4j
 @Component
 public class DltConsumer {
