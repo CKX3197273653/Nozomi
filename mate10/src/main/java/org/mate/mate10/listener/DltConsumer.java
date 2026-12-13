@@ -42,7 +42,13 @@ public class DltConsumer {
         doc.setDltOffset(record.offset());
         doc.setMsgKey(record.key());
         doc.setPayload(record.value());
-        doc.setExceptionFqcn(header(record, KafkaHeaders.DLT_EXCEPTION_FQCN));
+        //exception_fqcn 落「真实原因」而不是 Spring 的装饰壳:
+        //DeadLetterPublishingRecoverer 固定写两层 —— kafka_dlt-exception-fqcn 恒为
+        //ListenerExecutionFailedException, 真正类型在 kafka_dlt-exception-cause-fqcn
+        //只落壳会让 WHERE exception_fqcn='java.lang.IllegalArgumentException' 永远查不到
+        //message / stack 保持外层不动: 外层堆栈里已含完整的 Caused by 链
+        String causeFqcn = header(record, KafkaHeaders.DLT_EXCEPTION_CAUSE_FQCN);
+        doc.setExceptionFqcn(causeFqcn != null ? causeFqcn : header(record, KafkaHeaders.DLT_EXCEPTION_FQCN));
         doc.setExceptionMessage(truncate(header(record, KafkaHeaders.DLT_EXCEPTION_MESSAGE), 1000));
         doc.setExceptionStack(header(record, KafkaHeaders.DLT_EXCEPTION_STACKTRACE));
         doc.setStatus("PENDING");

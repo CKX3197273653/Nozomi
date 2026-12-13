@@ -87,12 +87,15 @@ public class QcReportServiceImpl implements QcReportService {
 
     //调用AI识别缺陷
     private String callAiForAnalysis(Long reportId, String fileContent, String prompt) {
+        //空值检查必须放在 try 外面: 这是「输入不合格」, 不是「AI 调用失败」
+        //放在 try 里会被下面的 catch 包成「AI 缺陷识别失败」, 真因只能去 Caused by 里翻
+        //用 IllegalArgumentException: 文件被删/路径配错/永久缺失都是确定性的, 重试再多次也不会变
+        // -> KafkaConfig 的 addNotRetryableExceptions 已登记它 -> 1 次失败直接进死信
+        if (fileContent == null || fileContent.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "文件内容为空，无法分析（PDF/Word 可能不存在或解析失败）");
+        }
         try {
-            //空值检查
-            if (fileContent == null || fileContent.isEmpty()) {
-                throw new IllegalStateException(
-                        "文件内容为空，无法分析（PDF/Word 可能不存在或解析失败）");
-            }
             String finalPrompt = (prompt != null && !prompt.isEmpty())
                     ? prompt
                     : getDefaultAnalyzePrompt();
@@ -418,9 +421,17 @@ public class QcReportServiceImpl implements QcReportService {
             log.info("Kafka消费者接收到消息 reportId={}", reportId);
             processAnalyzeTask(reportId, fileUrl, fileType, prompt);
             log.info("Kafka消费者消息处理成功 reportId={}", reportId);
+        } catch (IllegalArgumentException e) {
+            //消息本身有问题(缺 reportId / 报告不存在): 重试再多次也没用 -> 交给 errorHandler 直接进死信
+            log.error("[Kafka] 不可重试，直接进死信 reportId={} 原因={}", reportId, e.getMessage(), e);
+            throw e;
         } catch (Exception e) {
-            log.error("Kafka消息处理失败,交给重试 reportId={}", reportId, e);
-            throw new RuntimeException("Kafka消息处理失败 reportId=" + reportId, e);
+            //不包装: 包一层 RuntimeException 会把真实类型遮蔽 -> addNotRetryableExceptions 精确匹配失效
+            log.warn("[Kafka] 可重试，交由 errorHandler（重试耗尽后进死信）reportId={}", reportId, e);
+            if (e instanceof RuntimeException re) {
+                throw re;                       //保留原始类型
+            }
+            throw new RuntimeException(e);      //受检异常才需要包一层(方法签名没有 throws)
         }
     }
 
@@ -455,7 +466,11 @@ public class QcReportServiceImpl implements QcReportService {
             } catch (Exception ignore) {
                 log.warn("更新 FAILED 状态也失败了 reportId={}", reportId);
             }
-            log.error("报告分析失败, reportId={}", reportId, e);
+            //堆栈交给外层打(同一个 e), 这里只说清"业务为什么失败"
+            log.error("[分析] 失败 reportId={} 已置 FAILED 原因={}", reportId, e.toString());
+            if (e instanceof RuntimeException re) {
+                throw re;                       //原样抛出: 丢掉类型 = 丢掉重试/死信的正确判断
+            }
             throw new RuntimeException("报告分析失败", e);
         }
     }
