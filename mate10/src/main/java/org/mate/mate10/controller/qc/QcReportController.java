@@ -197,7 +197,8 @@ public class QcReportController {
                 deleteUploadedFile(fileUrl);
                 throw e;
             }
-            qcReportService.sendAnalyzeTask(reportId, report.getFileUrl(), report.getFileType(),prompt);
+            //首次分析: 新报告库里没有指纹, 不会短路(force=false 保持语义清晰)
+            qcReportService.sendAnalyzeTask(reportId, report.getFileUrl(), report.getFileType(), prompt, false);
             return Result.success(reportId);
         } catch (IOException e) {
             throw new BizException(ResultCode.ERROR, "文件上传失败", e);
@@ -230,8 +231,9 @@ public class QcReportController {
         if ("PROCESSING".equals(report.getStatus())) {
             throw new BizException(ResultCode.CONFLICT, "该报告正在分析中，请稍后");
         }
-        qcReportService.sendAnalyzeTask(id, report.getFileUrl(), report.getFileType(), null);
-        log.info("[Reanalyze] 已重发分析任务 reportId={} 原状态={}", id, report.getStatus());
+        //force=true: 用户点了"重新分析"就要真的重算, 不能被输入指纹短路挡回来
+        qcReportService.sendAnalyzeTask(id, report.getFileUrl(), report.getFileType(), null, true);
+        log.info("[Reanalyze] 已重发分析任务 reportId={} 原状态={} force=true", id, report.getStatus());
         return Result.success();
     }
 

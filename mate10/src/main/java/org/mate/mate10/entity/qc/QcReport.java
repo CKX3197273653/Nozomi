@@ -59,5 +59,11 @@ public class QcReport {
     //零件是否不可用/整批报废: 0-否 1-是
     private Integer scrap;
 
+    //输入指纹: sha256(文件字节+prompt+解析器版本+模型),64 hex;NULL=未计算
+    private String inputFingerprint;
+    //口径标识: b1|p1|open_ai:deepseek-chat(批量作废旧口径时按它 LIKE)
+    private String inputFingerprintVer;
+    //指纹计算时间(服务端时间)
+    private LocalDateTime inputFingerprintAt;
 
 }

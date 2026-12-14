@@ -44,9 +44,19 @@ public interface QcReportService {
     //更新处理状态
     boolean updateStatus(Long id,String status);
 
-    void sendAnalyzeTask(Long reportId,String fileUrl,String fileType,String prompt);
+    //force=true 表示"不管指纹是否命中都重算"; 旧 4 参重载保留为 default -> 调用点零改动
+    void sendAnalyzeTask(Long reportId, String fileUrl, String fileType, String prompt, boolean force);
 
-    void processAnalyzeTask(Long reportId,String fileUrl,String fileType,String prompt);
+    /** 首次分析/系统触发: 允许输入指纹短路 */
+    default void sendAnalyzeTask(Long reportId, String fileUrl, String fileType, String prompt) {
+        sendAnalyzeTask(reportId, fileUrl, fileType, prompt, false);
+    }
+
+    void processAnalyzeTask(Long reportId, String fileUrl, String fileType, String prompt, boolean force);
+
+    default void processAnalyzeTask(Long reportId, String fileUrl, String fileType, String prompt) {
+        processAnalyzeTask(reportId, fileUrl, fileType, prompt, false);
+    }
     //时间趋势统计
     List<Map<String, Object>> countByTimeTrend(int days);
     //产品线缺陷统计

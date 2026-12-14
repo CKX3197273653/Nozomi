@@ -115,8 +115,9 @@ docker compose ps
   | `V18__align_table_comments.sql` | 表注释对齐 V1 / V2 原文 |
   | `V19__add_user_phone_unique.sql` | `sys_user.phone` 补唯一索引 |
   | `V20__add_qc_dead_letter.sql` | Kafka 死信落库表 `qc_dead_letter` |
+  | `V21__add_report_input_fingerprint.sql` | 输入指纹三列（`input_fingerprint` / `_ver` / `_at`）—— 短路的判断依据 |
 
-  > 共 **20 个版本化迁移**（`V1`~`V20`）+ 1 个 dev-only 可重复种子（`R__seed_employee_roster.sql`）。
+  > 共 **21 个版本化迁移**（`V1`~`V21`）+ 1 个 dev-only 可重复种子（`R__seed_employee_roster.sql`）。
 
 -  **开发环境的工号名册种子不会被加载** —— 它在
   `db/seed-dev/R__seed_employee_roster.sql`，**只在 `dev` profile 加载**
@@ -137,11 +138,11 @@ docker compose logs backend | grep -i flyway
 # 最可靠的验收方式：查版本记录表
 docker exec mate10-mysql mysql -uroot -p"$MYSQL_ROOT_PASSWORD" \
   -e "USE mate10db; SELECT installed_rank, version, description, type, success FROM flyway_schema_history ORDER BY installed_rank;"
-# 期望：V1~V20 共 20 行全部 success=1，外加一行 R__（可重复迁移，version 为 NULL）
+# 期望：V1~V21 共 21 行全部 success=1，外加一行 R__（可重复迁移，version 为 NULL）
 ```
 
 >  迁移脚本位于 `mate10/src/main/resources/db/migration/`，会打包进后端镜像。
-> **新增表结构变更请新建 `V21__xxx.sql`，绝不要修改已执行过的脚本**
+> **新增表结构变更请新建 `V22__xxx.sql`，绝不要修改已执行过的脚本**
 > （校验和变化会导致启动直接失败：`Migration checksum mismatch`）。
 
 -  **已应用的迁移就冻结了** —— 改内容（哪怕只改注释/空格）→ **启动失败** 

@@ -21,7 +21,9 @@ import org.mate.mate10.mapper.qc.QcProductionParamMapper;
 import org.mate.mate10.mapper.qc.QcReportMapper;
 import org.mate.mate10.mapper.qc.QcRootCauseMapper;
 import org.mate.mate10.repository.ReportMemoryRepository;
+import org.mate.mate10.service.AnalyzeModelTagSource;
 import org.mate.mate10.service.FileParseService;
+import org.mate.mate10.service.InputFingerprintService;
 import org.mate.mate10.service.qc.QcDefectService;
 import org.mate.mate10.service.qc.QcProductionParamService;
 import org.mate.mate10.service.qc.QcReportService;
@@ -79,10 +81,23 @@ public class QcReportServiceImpl implements QcReportService {
     @Autowired
     private QcReportStatusMachine statusMachine;
 
+    //输入指纹: 同一份「文件 + prompt + 解析器版本 + 模型」不重复分析
+    @Autowired
+    private InputFingerprintService inputFingerprintService;
+    //模型标识来源(provider:modelName), 指纹必须认准分析真正用的那个 bean
+    @Autowired
+    private AnalyzeModelTagSource modelTagSource;
+
     //读取文件内容
     private String readFileContent(String fileUrl, String fileType) {
         java.nio.file.Path file = AttachmentResolver.resolve(fileUrl);
         return fileParseService.parseFileContent(file == null ? fileUrl : file.toString(), fileType);
+    }
+
+    //生效 prompt 的唯一 owner：短路算指纹与真正调 AI 必须吃【同一份】
+    //否则将来改了 getDefaultAnalyzePrompt 而漏改另一处 → 指纹永远算不准 → 短路形同虚设
+    private String resolvePrompt(String prompt) {
+        return (prompt != null && !prompt.isEmpty()) ? prompt : getDefaultAnalyzePrompt();
     }
 
     //调用AI识别缺陷
@@ -96,9 +111,7 @@ public class QcReportServiceImpl implements QcReportService {
                     "文件内容为空，无法分析（PDF/Word 可能不存在或解析失败）");
         }
         try {
-            String finalPrompt = (prompt != null && !prompt.isEmpty())
-                    ? prompt
-                    : getDefaultAnalyzePrompt();
+            String finalPrompt = resolvePrompt(prompt);
             log.debug("AI分析：Prompt长度={}, 文件内容长度={}", finalPrompt.length(), fileContent.length());
             //构建完整消息
             String fullMessage = finalPrompt + "\n\n【质检报告内容】\n" + fileContent;
@@ -373,13 +386,15 @@ public class QcReportServiceImpl implements QcReportService {
 
     //发送Kafka消息（只发消息不写库，因此无需失效缓存）
     @Override
-    public void sendAnalyzeTask(Long reportId, String fileUrl, String fileType, String prompt) {
+    public void sendAnalyzeTask(Long reportId, String fileUrl, String fileType, String prompt, boolean force) {
         try {
             java.util.Map<String, Object> msgMap = new java.util.HashMap<>();
             msgMap.put("reportId", reportId);
             msgMap.put("fileUrl", fileUrl);
             msgMap.put("fileType", fileType);
             msgMap.put("prompt", prompt);
+            //force 随消息走: 手动重分析要能突破指纹短路, 否则用户点了"重新分析"却什么都没发生
+            msgMap.put("force", force);
 
             String json = objectMapper.writeValueAsString(msgMap);
 
@@ -417,9 +432,12 @@ public class QcReportServiceImpl implements QcReportService {
             String fileUrl = (String) msg.get("fileUrl");
             String fileType = (String) msg.get("fileType");
             String prompt = (String) msg.get("prompt");
+            //旧消息(本次改动之前发出的)没有 force 字段 -> 按 false 处理, 走短路
+            Object forceRaw = msg.get("force");
+            boolean force = forceRaw instanceof Boolean b ? b : Boolean.parseBoolean(String.valueOf(forceRaw));
 
-            log.info("Kafka消费者接收到消息 reportId={}", reportId);
-            processAnalyzeTask(reportId, fileUrl, fileType, prompt);
+            log.info("Kafka消费者接收到消息 reportId={} force={}", reportId, force);
+            processAnalyzeTask(reportId, fileUrl, fileType, prompt, force);
             log.info("Kafka消费者消息处理成功 reportId={}", reportId);
         } catch (IllegalArgumentException e) {
             //消息本身有问题(缺 reportId / 报告不存在): 重试再多次也没用 -> 交给 errorHandler 直接进死信
@@ -438,11 +456,47 @@ public class QcReportServiceImpl implements QcReportService {
     //执行AI分析
     @Override
     @EvictQcCache
-    public void processAnalyzeTask(Long reportId, String fileUrl, String fileType, String prompt) {
+    public void processAnalyzeTask(Long reportId, String fileUrl, String fileType, String prompt, boolean force) {
         //报告不存在就失败,用了 selectById -> 已归档的报告查不到,正好符合"归档的报告不再重新分析"
-        if (reportId == null || qcReportMapper.selectById(reportId) == null) {
+        QcReport existing = (reportId == null) ? null : qcReportMapper.selectById(reportId);
+        if (existing == null) {
             throw new IllegalArgumentException("报告不存在: reportId=" + reportId);
         }
+
+        //生效 prompt 与文件路径都只解析一次: 短路算指纹和真正分析必须吃同一份输入
+        String finalPrompt = resolvePrompt(prompt);
+        java.nio.file.Path sourceFile = AttachmentResolver.resolve(fileUrl);
+        String computedFp = null;
+
+        // ===== 输入指纹短路 =====
+        //必须放在 updateStatus(PROCESSING) 之前: 之后的话状态已被推进、update_time 已被改写, 短路洗不干净
+        //三个条件缺一不可: 非 force / 状态是终态 / 库里有指纹
+        if (force) {
+            log.info("[Fingerprint] force=true 强制重算 reportId={} 原状态={}", reportId, existing.getStatus());
+        } else if (!isTerminalStatus(existing.getStatus())) {
+            log.info("[Fingerprint] 状态非终态({}), 不短路 reportId={}", existing.getStatus(), reportId);
+        } else if (existing.getInputFingerprint() == null) {
+            log.info("[Fingerprint] 库里无指纹(首次分析或历史数据), 不短路 reportId={}", reportId);
+        } else if (sourceFile == null) {
+            log.warn("[Fingerprint] 文件不可解析, 跳过短路 reportId={} fileUrl={}", reportId, fileUrl);
+        } else {
+            try {
+                computedFp = inputFingerprintService.fingerprint(sourceFile, finalPrompt, modelTagSource.tag());
+                if (computedFp.equals(existing.getInputFingerprint())) {
+                    //命中: 不改状态、不写库、不调模型 -> update_time 保持不变(这就是判据①的落点)
+                    log.info("[Fingerprint] 命中 reportId={} 状态={} fp={} 跳过分析", reportId,
+                            existing.getStatus(), computedFp);
+                    return;
+                }
+                log.info("[Fingerprint] 未命中 reportId={} 库内={} 本次={}", reportId,
+                        existing.getInputFingerprint(), computedFp);
+            } catch (Exception e) {
+                //指纹是"省一次AI调用"的优化, 不是分析的前置条件 -> 失败就降级, 绝不能用它挡住分析
+                log.warn("[Fingerprint] 计算失败, 降级为正常分析 reportId={} {}", reportId, e.toString());
+                computedFp = null;
+            }
+        }
+
         try {
             log.info("业务处理-分析报告{}", reportId);
             //状态更改为 PROCESSING
@@ -450,8 +504,8 @@ public class QcReportServiceImpl implements QcReportService {
             //读取文件内容
             String fileContent = readFileContent(fileUrl, fileType);
             log.info("业务处理-提取文件长度{}", fileContent != null ? fileContent.length() : 0);
-            //调模型
-            String aiResponse = callAiForAnalysis(reportId, fileContent, prompt);
+            //调模型(用同一个 finalPrompt)
+            String aiResponse = callAiForAnalysis(reportId, fileContent, finalPrompt);
             AiAnalysisResult aiResult = aiResultParser.parse(aiResponse,reportId);
             if (!aiResult.getWarnings().isEmpty()) {
                 log.warn("业务处理-AI解析告警 reportId={} {}", reportId, aiResult.getWarnings());
@@ -459,6 +513,9 @@ public class QcReportServiceImpl implements QcReportService {
             int defectCount = analysisResultApplier.apply(reportId, aiResult);
             updateStatus(reportId, "COMPLETED");
             log.info("业务处理-报告分析完毕{} 缺陷数:{}", reportId, defectCount);
+            // ===== 先结果、后指纹 =====
+            // 状态已由状态机合法落地, 再补指纹; 顺序反了会留下"有指纹 + 非终态"的死局
+            persistFingerprint(reportId, sourceFile, finalPrompt, computedFp);
         } catch (Exception e) {
             //兜底一次 FAILED,到那时别让他覆盖原始异常
             try {
@@ -472,6 +529,47 @@ public class QcReportServiceImpl implements QcReportService {
                 throw re;                       //原样抛出: 丢掉类型 = 丢掉重试/死信的正确判断
             }
             throw new RuntimeException("报告分析失败", e);
+        }
+    }
+
+    //终态集合: 只有"已经分析完"的报告才可能被短路(FAILED/PROCESSING 必须重算)
+    private boolean isTerminalStatus(String status) {
+        return "COMPLETED".equals(status) || "ROOT_CAUSE_COMPLETED".equals(status);
+    }
+
+    /**
+     * 写输入指纹: 独立一条 UPDATE, 只碰三列, 绝不碰 status。
+     * <p>不复用 updateStatus 的状态机: 状态机管的是"合法流转", 指纹是"可重算的缓存",
+     * 两者生命周期不同, 混在一条语句里就得复刻 CAS + 白名单, 必然漂移。</p>
+     * <p>失败只降级为"下次重算", 结果仍然正确, 所以这里吞异常不抛。</p>
+     */
+    private void persistFingerprint(Long reportId, java.nio.file.Path sourceFile,
+                                    String finalPrompt, String alreadyComputed) {
+        if (sourceFile == null) {
+            log.warn("[Fingerprint] 文件不可解析, 不写指纹 reportId={}", reportId);
+            return;
+        }
+        try {
+            String modelTag = modelTagSource.tag();
+            //短路时已经算过就复用, 避免再读一遍文件(分析期间文件不会变)
+            String fp = (alreadyComputed != null)
+                    ? alreadyComputed
+                    : inputFingerprintService.fingerprint(sourceFile, finalPrompt, modelTag);
+            String ver = inputFingerprintService.versionTag(modelTag);
+            int rows = qcReportMapper.update(null,
+                    new LambdaUpdateWrapper<QcReport>()
+                            .set(QcReport::getInputFingerprint, fp)
+                            .set(QcReport::getInputFingerprintVer, ver)
+                            .set(QcReport::getInputFingerprintAt, LocalDateTime.now())
+                            .eq(QcReport::getId, reportId));
+            //精准失效这一条详情缓存: 否则 getById 继续返回"指纹为 null"的旧对象(实测踩过)
+            var cache = cacheManager.getCache("qcDetail");
+            if (cache != null) {
+                cache.evict("report:" + reportId);
+            }
+            log.info("[Fingerprint] 已写入 reportId={} rows={} fp={} ver={}", reportId, rows, fp, ver);
+        } catch (Exception e) {
+            log.warn("[Fingerprint] 写入失败, 下次会重算 reportId={} {}", reportId, e.toString());
         }
     }
 
