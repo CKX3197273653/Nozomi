@@ -41,6 +41,8 @@ mate10/data/
 .opencode/
 opencode.json
 AGENTS.md
+# 架构图仅本地存档，不进仓库（只自己看）
+docs/architecture.md
 # deepseek
 .dsh-bundles/
 

@@ -52,22 +52,44 @@
 
 ## 🏗 系统架构
 
-```
-┌──────────────────────────────────────────────────────┐
-│  前端  Vue 3 + Vite + Element Plus + ECharts         │
-│        生产：Nginx 托管静态文件 + 反向代理            │
-└──────────────────────────────────────────────────────┘
-                        ↓  /blocker  /api  /rag  /ai
-┌──────────────────────────────────────────────────────┐
-│  后端  Spring Boot 4.0 + Spring Security(JWT)        │
-│        MyBatis-Plus · LangChain4j                    │
-└──────────────────────────────────────────────────────┘
-      ↓            ↓           ↓          ↓
-   MySQL       MongoDB      Redis      Milvus
-   业务数据   聊天记录+结论   缓存      向量检索
-                档案                  （etcd + minio）
-                        +
-                     Kafka（异步消息）
+```mermaid
+flowchart TB
+    U["👤 用户<br/>浏览器 / 平板"]
+
+    subgraph APP["应用层"]
+        FE["frontend<br/>Nginx：静态托管 + 反向代理"]
+        BE["backend<br/>Spring Boot 4.0 · Spring Security(JWT)<br/>MyBatis-Plus · LangChain4j"]
+    end
+
+    subgraph DATA["数据层"]
+        MYSQL[("MySQL 8.0<br/>质检 / 业务 / 聊天记录")]
+        MONGO[("MongoDB<br/>聊天消息 + 结论档案")]
+        REDIS[("Redis 7<br/>缓存 / 登录节流 / 登出黑名单")]
+        KAFKA["Kafka 4.1 (KRaft)<br/>异步消息 + 死信 DLT"]
+    end
+
+    subgraph VEC["向量层（Milvus 组）"]
+        MILVUS[("Milvus 2.x<br/>向量检索")]
+        ETCD[("etcd<br/>元数据")]
+        MINIO[("MinIO<br/>对象存储")]
+    end
+
+    subgraph MON["监控层"]
+        PROM["Prometheus<br/>抓取 /actuator/prometheus"]
+        GRAF["Grafana<br/>可视化大盘"]
+    end
+
+    U -->|"HTTP / SSE"| FE
+    FE -->|"反代 /blocker /api /rag /ai"| BE
+    BE --> MYSQL
+    BE --> MONGO
+    BE --> REDIS
+    BE -->|"生产 / 消费"| KAFKA
+    BE -->|"检索"| MILVUS
+    MILVUS -. 依赖 .- ETCD
+    MILVUS -. 依赖 .- MINIO
+    PROM -->|"抓取 :8080"| BE
+    GRAF -->|"查询"| PROM
 ```
 
 **双 AI 模式**（通过 Spring Profile 一键切换，无需改代码）：
@@ -125,7 +147,7 @@
 ### 前置依赖
 
 ```
-JDK 25 · Node.js 20.19+ · MySQL 8 · MongoDB · Redis · Kafka · Milvus(Docker) · Ollama(可选)
+JDK 25 · Node.js 20.19+ · Docker Desktop（MySQL / MongoDB / Redis / Kafka / Milvus 均跑在 Docker）· Tesseract（OCR，图片质检需要）· Ollama（可选，本地 AI 模式）
 ```
 
 ### 方式一：本地开发
@@ -139,6 +161,39 @@ mvn spring-boot:run          # IDEA 中设置 Active profiles: ollama 或 cloud
 cd mate10-V
 npm install && npm run dev   # http://localhost:5173
 ```
+
+<details>
+<summary><b>本地开发：启动顺序 + 必设环境变量（新人必读）</b></summary>
+
+**① 先启中间件**（中间件全部容器化，本机无需另装 MySQL / Mongo / Redis / Kafka）：
+
+```bash
+cd deploy
+docker compose up -d mysql mongo redis kafka    # Milvus 用独立容器组另启
+```
+
+> `mysql` 容器首次启动会自动创建空库 `mate10db`；表结构由 **Flyway 在应用启动时自动创建**（`V1`~`V21`，无需手工建表）。
+
+**② 后端必设环境变量**（IDEA：Run → Edit Configurations → Environment variables）：
+
+| 变量 | 必填 | 说明 |
+|---|---|---|
+| `JWT_SECRET_KEY` | ✅ **必填，≥32 字节** | 缺失或过短 → **启动即失败** |
+| `SPRING_PROFILES_ACTIVE` | ✅ | 环境 `dev`（或 `prod`）× AI `ollama` / `cloud` |
+| `DEEPSEEK_API_KEY` | cloud 模式必填 | 缺失 → `ChatModel` Bean 创建失败 |
+| `ZHIPU_API_KEY` | cloud 模式必填 | 缺失 → `EmbeddingModel` Bean 创建失败 |
+| `TESSERACT_PATH` | 视机器 | OCR 路径，换机器必改 |
+
+**③ 再启后端 → 前端**：
+
+```bash
+cd mate10 && mvn spring-boot:run
+cd mate10-V && npm install && npm run dev   # http://localhost:5173
+```
+
+**④ 首次使用**：进「知识问答」页点「初始化质检知识库」（Milvus 集合自动创建，否则 RAG 检索不到内容）。
+
+</details>
 
 > ⚠️ 命令行跑 `mvn` 前先确认 `JAVA_HOME` 指向 **JDK 25**（`mvn -v` 会打印实际使用的 Java 版本）。
 > 若本机默认还是 JDK 17，`pom.xml` 里的 `release 25` 会**直接编译失败**。
