@@ -700,50 +700,6 @@ public class QcReportServiceImpl implements QcReportService {
         return parsed;
     }
 
-//    @Override
-//    public Map<String, Object> analyzeRootCause(Long reportId) {
-//        long start = System.currentTimeMillis();
-//        Map<String, Object> result = new java.util.HashMap<>();
-//        try {
-//            //查询列表
-//            QcReport report = qcReportMapper.selectById(reportId);
-//            if (report == null) {
-//                result.put("error", "报告不存在");
-//                return result;
-//            }
-//            //查询缺陷列表
-//            List<QcDefect> defects = qcDefectService.getByReportId(reportId);
-//            if (defects == null || defects.isEmpty()) {
-//                result.put("error", "该报告暂无缺陷数据");
-//                return result;
-//            }
-//
-//
-//            //查询生产参数
-//            QcProductionParam param = qcProductionParamService.getByReportId(reportId);
-//            if (param == null) {
-//                result.put("error", "该报告暂无生产参数数据");
-//                return result;
-//            }
-//            //构建根因分析
-//            String prompt = buildRootCausePrompt(report, defects, param);
-//            dev.langchain4j.data.message.ChatMessage userMessage = dev.langchain4j.data.message.UserMessage.from(prompt);
-//            dev.langchain4j.model.chat.response.ChatResponse response = chatModelFactory.getChatModel().chat(userMessage);
-//            String aiResponse = response.aiMessage().text();
-//            log.debug("根因分析AI 返回长度" + (aiResponse != null ? aiResponse.length() : 0));
-//            //解析
-//            result = parseRootCauseResponse(aiResponse);
-//            //附加原始数据
-//            result.put("defectCount", defects.size());
-//            result.put("severityLevel", report.getSeverityLevel());
-//        } catch (Exception e) {
-//            log.error("根因分析 失败" + e.getMessage(), e);
-//            result.put("error", "根因分析失败：" + e.getMessage());
-//        }
-//        log.info("[L0] 根因分析完成，耗时 {} ms", System.currentTimeMillis() - start);
-//        return result;
-//    }
-
     //分析prompt
     private String buildRootCausePrompt(QcReport report, List<QcDefect> defects, QcProductionParam param) {
         StringBuilder sb = new StringBuilder();
